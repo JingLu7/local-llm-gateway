@@ -67,18 +67,30 @@ start_mock() {
   python3 "$PROJECT_DIR/tests/mock-server.py" --prefill-secs "$secs" --words 4 --port "$MOCK_PORT" \
     > "$LOG_DIR/mock-timeout.log" 2>&1 &
   MOCK_PID=$!
-  sleep 1.5
-  curl -sf --max-time 3 "http://127.0.0.1:$MOCK_PORT/health" >/dev/null || { mark_fail "mock 未就绪"; return 1; }
+  # 等待 mock 就绪（最多 10s，每 0.5s 探测一次）
+  local i
+  for i in $(seq 1 20); do
+    if curl -sf --max-time 2 "http://127.0.0.1:$MOCK_PORT/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  mark_fail "mock 未就绪（10s 超时）"; return 1
 }
 
 register_mock_model() {
   # 经容器内管理 API 注册 mock 为 LiteLLM 模型（openai/ 前缀直打 mock 的 /v1）
-  docker exec -i llmgw-litellm python3 - "$LITELLM_MASTER_KEY" "$MOCK_MODEL" "$MOCK_PORT" <<'PY'
+  # 注意：custom network 上 host.docker.internal 可能解析错误（如 172.17.0.1），
+  # 故动态获取 litellm 容器所在网络的真实网关 IP 作为 api_base。
+  local GW
+  GW=$(docker inspect llmgw-litellm --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' 2>/dev/null | head -1)
+  [ -n "$GW" ] || { mark_fail "无法获取 litellm 网关 IP"; return 1; }
+  log "mock 上游网关: $GW"
+  docker exec -i llmgw-litellm python3 - "$LITELLM_MASTER_KEY" "$MOCK_MODEL" "$MOCK_PORT" "$GW" <<'PY'
 import sys,urllib.request,json
-master,model,port=sys.argv[1],sys.argv[2],sys.argv[3]
-# LiteLLM 支持运行时 /model/new 注册（需 master key，仅本地管理面）
+master,model,port,gw=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
 body={"model_name":model,"litellm_params":{"model":f"openai/mock-model",
-      "api_base":f"http://host.docker.internal:{port}/v1","api_key":"sk-mock"}}
+      "api_base":f"http://{gw}:{port}/v1","api_key":"sk-mock"}}
 req=urllib.request.Request("http://127.0.0.1:4000/model/new",data=json.dumps(body).encode(),
       headers={"Authorization":f"Bearer {master}","Content-Type":"application/json"})
 try:
