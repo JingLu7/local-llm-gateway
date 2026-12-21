@@ -58,7 +58,7 @@ key-create: ## 创建 API Key（交互式：make key-create；全可自定义，
 key-list: ## 查看密钥元数据
 	@$(S)/list-keys.sh
 
-key-revoke: ## 撤销 API Key（make key-revoke KEY=<别名或token前缀>；不带 KEY 则交互输入）
+key-revoke: ## 撤销并删除 API Key（释放别名；make key-revoke KEY=<别名>）
 	@if [ -z "$(KEY)" ]; then \
 		read -r -p "要撤销的 Key 别名或 token 前缀: " k; \
 	else \
