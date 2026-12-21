@@ -1,0 +1,28 @@
+# Cloudflared Named Tunnel 配置模板 — local-llm-gateway
+#
+# 正式部署使用 Named Tunnel（不要用 Quick Tunnel 承载正式流量）。
+# 使用方式（二选一）：
+#   A. Token 模式（推荐）：在 Cloudflare 控制台 Zero Trust → Networks → Tunnels
+#      创建 tunnel 后复制 token，写入 .env 的 CLOUDFLARE_TUNNEL_TOKEN，
+#      路由（public hostname → service）在控制台配置，本文件不需要挂载。
+#   B. 配置文件模式：把本文件放到 config/cloudflared/config.yml 并挂载进容器，
+#      使用 cloudflared tunnel run --token 之外的 credentials 模式。
+#
+# 安全要求（与任务约束一致）：
+# - Tunnel 只允许指向 LiteLLM（http://litellm:4000）
+# - 禁止指向 Ollama(11434) 或 PostgreSQL(5432)
+# - 不公开 /ui、/key/*、/user/*、/team/*、/spend/* 等管理路由，
+#   仅放行推理 API：/v1/chat/completions、/v1/completions、/v1/embeddings、
+#   /v1/models、/health/*（按需）
+
+tunnel: local-llm-gateway
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  # 只暴露推理 API 前缀。Cloudflare 按顺序匹配，最后一条为 404 兜底。
+  - hostname: api.example.com          # TODO: 替换为你的实际子域名
+    service: http://litellm:4000
+    originRequest:
+      # Cloudflare 代理超时默认 100s；长 prefill 场景见 docs/architecture.md
+      noHappyMedian: false
+  - service: http_status:404

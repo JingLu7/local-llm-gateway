@@ -1,0 +1,7 @@
+[Unit]
+Description=local-llm-gateway 每日数据库+配置备份
+
+[Service]
+Type=oneshot
+ExecStart=/data/taoming/model/a-project/local-llm-gateway/scripts/backup.sh
+TimeoutStartSec=600

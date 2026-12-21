@@ -1,0 +1,80 @@
+# Makefile — local-llm-gateway 统一运维入口
+# 所有目标幂等、可重复执行；脚本位于 scripts/，不依赖当前目录。
+SHELL := /bin/bash
+DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+S := $(DIR)scripts
+
+.PHONY: bootstrap configure-tunnel start stop restart status health logs diagnose test \
+        test-long-context key-create key-list key-revoke backup restore verify-backup \
+        update-check update rollback uninstall preflight
+
+bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
+	@$(S)/bootstrap.sh
+
+configure-tunnel: ## 配置公网隧道（需先填 CLOUDFLARE_TUNNEL_TOKEN）
+	@$(S)/configure-tunnel.sh
+
+start: ## 启动服务
+	@$(S)/start.sh start
+
+stop: ## 停止服务
+	@$(S)/start.sh stop
+
+restart: ## 重启服务
+	@$(S)/start.sh restart
+
+status: ## 查看全部服务状态
+	@$(S)/status.sh
+
+health: ## 执行一次健康检查
+	@$(S)/healthcheck.sh && echo "HEALTHY" || echo "UNHEALTHY (exit $$?)"
+
+logs: ## 跟踪运行日志（Ctrl-C 退出）
+	@cd $(DIR) && docker compose -f compose.yaml logs -f --tail 100
+
+diagnose: ## 自动故障诊断（只读）
+	@$(S)/diagnose.sh
+
+preflight: ## 环境检查并刷新报告
+	@$(S)/preflight.sh
+
+test: ## 基础回归测试（鉴权/模型列表/非流式）
+	@$(DIR)tests/run-all.sh basic
+
+test-long-context: ## 长上下文测试（高资源消耗，需授权）
+	@$(DIR)tests/run-all.sh longcontext
+
+key-create: ## 创建 API Key（make key-create NAME=dsh MODELS=qwen4）
+	@read -r -p "Key 名称: " n; $(S)/create-key.sh "$$n" "$(or $(MODELS),qwen4)" "$(or $(RPM),60)" "$(or $(TPM),200000)" "$(or $(MAXP),1)" "$(or $(DAYS),90)"
+
+key-list: ## 查看密钥元数据
+	@$(S)/list-keys.sh
+
+key-revoke: ## 撤销 API Key（make key-revoke KEY=<id或sk-...>）
+	@$(S)/revoke-key.sh "$(KEY)"
+
+backup: ## 手动备份数据库+配置
+	@$(S)/backup.sh
+
+verify-backup: ## 验证最近备份可恢复（不动生产库）
+	@f=$$(ls -t $(DIR)backups/llmgw-backup-*.tar.gz 2>/dev/null | head -1); \
+	[ -n "$$f" ] && $(S)/restore.sh "$$f" --verify-only || (echo "no backup found"; exit 1)
+
+restore: ## 从备份恢复（make restore FILE=backups/xxx.tar.gz）
+	@$(S)/restore.sh "$(FILE)" --verify-only
+	@echo "验证通过后如需覆盖生产库: $(S)/restore.sh $(FILE) --force"
+
+update-check: ## 检查新版本（只检查不升级）
+	@$(S)/update-check.sh
+
+update: ## 受控升级（make update img=ghcr.io/berriai/litellm tag=main-v1.115.0）
+	@$(S)/update.sh "$(img):$(tag)" 2>/dev/null || $(S)/update.sh "$(img)=$(tag)"
+
+rollback: ## 回滚到上次升级前版本
+	@$(S)/rollback.sh
+
+uninstall: ## 卸载（容器；数据卷需二次确认）
+	@$(S)/uninstall.sh
+
+help: ## 显示本帮助
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'

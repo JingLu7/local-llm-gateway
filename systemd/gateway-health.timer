@@ -1,0 +1,10 @@
+[Unit]
+Description=local-llm-gateway 健康检查定时器（每 60s）
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

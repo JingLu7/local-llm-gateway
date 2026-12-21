@@ -1,0 +1,105 @@
+# local-llm-gateway Docker Compose
+# 服务：LiteLLM（API 网关）+ PostgreSQL（密钥/用量持久化）+ Cloudflared（公网隧道，P3 启用）
+#
+# 安全约束：
+# - LiteLLM 只绑定 127.0.0.1（LITELLM_BIND），不对公网开放
+# - PostgreSQL 不发布任何宿主机端口，仅 Docker 内部网络可达
+# - 11434（Ollama）与 5432 永不通过 Tunnel/端口映射暴露
+# - 固定版本镜像，禁用 latest
+# - 日志轮转 20MB x 5
+# - 自动重启 unless-stopped
+
+name: local-llm-gateway
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: llmgw-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: litellm_app
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
+      POSTGRES_DB: litellm
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm_app -d litellm"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    logging: *default-logging
+    networks:
+      - internal
+    # 不发布宿主机端口：仅内部网络访问
+    security_opt:
+      - no-new-privileges:true
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.114.2
+    container_name: llmgw-litellm
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${LITELLM_BIND:-127.0.0.1}:${LITELLM_PORT:-4000}:4000"
+    extra_hosts:
+      # 让容器内 host.docker.internal 指向宿主机（Linux 默认没有该解析）
+      - "host.docker.internal:host-gateway"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set LITELLM_SALT_KEY in .env}
+      DATABASE_URL: postgresql://litellm_app:${POSTGRES_APP_PASSWORD}@db:5432/litellm
+      STORE_MODEL_IN_DB: "True"
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://host.docker.internal:11434}
+    volumes:
+      - ./config/litellm.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    healthcheck:
+      # 仅检查进程存活与 HTTP 可达，不触发模型推理
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveness', timeout=5).status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    container_name: llmgw-cloudflared
+    restart: unless-stopped
+    profiles: ["tunnel"]   # 默认不启动；P3 配置好后用 --profile tunnel 启用
+    # token 在 configure-tunnel.sh 中校验；此处不强制，避免未配置公网时
+    # compose config/up 全部失败
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:-__SET_CLOUDFLARE_TUNNEL_TOKEN_IN_ENV__}"]
+    depends_on:
+      - litellm
+    healthcheck:
+      test: ["CMD", "cloudflared", "lint", "--config", "/etc/cloudflared/config.yml"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    logging: *default-logging
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pgdata:
+
+networks:
+  internal:
+    driver: bridge

@@ -1,0 +1,10 @@
+[Unit]
+Description=local-llm-gateway 轻量健康检查（不触发推理）
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/data/taoming/model/a-project/local-llm-gateway/scripts/healthcheck.sh
+TimeoutStartSec=90
+# 失败不告警到 journal error，由脚本自己管理恢复与告警状态
+SuccessExitStatus=0 1 2

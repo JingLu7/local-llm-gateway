@@ -1,0 +1,10 @@
+[Unit]
+Description=local-llm-gateway 备份定时器（每天 03:30）
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

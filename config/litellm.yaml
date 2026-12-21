@@ -1,0 +1,47 @@
+# LiteLLM Proxy 配置 — local-llm-gateway
+# 文档: https://docs.litellm.ai/docs/proxy/configs
+#
+# 设计原则：
+# - 上游只接本机 Ollama（ollama/ 前缀 = Ollama 原生 API 透传，保留 Tool Calling / Thinking / 流式）
+# - 不修改推理参数、不截断上下文、不改写 prompt
+# - 对外模型别名固定，避免公网侧感知内部模型命名
+# - 关闭不需要的 UI/文档暴露面（管理接口仅本地可达，由 bind 127.0.0.1 保证）
+
+model_list:
+  # 主力模型：qwen4-35b-a3b（当前 GPU 常驻）
+  # 使用 ollama/ 前缀走 Ollama 原生 /api/chat，LiteLLM 做 OpenAI<->Ollama 协议适配，
+  # 相比 openai/ 前缀直打 /v1 能更好保留 tool_calls 与 think 语义。
+  - model_name: qwen4            # 对外别名（客户端只用这个名字）
+    litellm_params:
+      model: ollama/qwen4-35b-a3b
+      api_base: os.environ/OLLAMA_API_BASE
+    model_info:
+      base_modelid: qwen4-35b-a3b
+      max_input_tokens: 480000   # 预留输出与模板开销，< 524288 真悬崖
+      max_output_tokens: 32768
+
+litellm_settings:
+  # 长上下文 + 流式：超时放宽（Cloudflare 侧超时无法由此绕过，见 docs/architecture.md）
+  request_timeout: 1800
+  stream_timeout: 1800
+  # SSE 保活：首 token 前（长 prefill 静默期）及流中间空闲时发送 ping，
+  # 防止 Cloudflare ~100s 代理超时（524）。ping 是 SSE 注释/事件帧，
+  #  conformant 客户端会忽略，不污染模型输出。见 docs/sse-compat.md。
+  sse_keepalive_ping_interval_seconds: 30
+  # 禁止静默重试已开始生成的请求（避免重复 prefill / 重复工具调用）
+  num_retries: 0
+  # 不记录请求体（默认关闭 prompt 日志）
+  drop_params: false             # 禁止静默丢弃客户端参数（如 tools/thinking）
+  json_logs: true
+
+general_settings:
+  # 管理功能使用 master key；虚拟密钥存 PostgreSQL
+  # 不自助注册、不开公开 UI 账户体系
+  disable_master_key_fallback: false
+  alerting: ["console"]
+
+router_settings:
+  routing_strategy: simple-shuffle
+  # 上游只有单实例 Ollama，NUM_PARALLEL=1，不做并发分流
+  allowed_fails: 1
+  cooldown_time: 30

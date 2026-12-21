@@ -1,0 +1,24 @@
+# 敏感文件与环境
+.env
+*.pem
+*.key
+certs/
+secrets/
+
+# 备份与运行时数据
+backups/
+data/
+logs/
+*.log
+.lock/
+.health/
+reports/key-audit.txt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 编辑器
+*.swp
+.DS_Store
