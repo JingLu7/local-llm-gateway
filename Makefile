@@ -52,8 +52,8 @@ test-long-context: ## 长上下文测试（高资源消耗，需授权）
 test-timeout: ## 公网入口超时/SSE 保活测试（需 TUNNEL_TEST_BASE，mock 不耗 GPU）
 	@$(DIR)tests/run-all.sh timeout
 
-key-create: ## 创建 API Key（make key-create NAME=dsh MODELS=qwen4）
-	@read -r -p "Key 名称: " n; $(S)/create-key.sh "$$n" "$(or $(MODELS),qwen4)" "$(or $(RPM),60)" "$(or $(TPM),200000)" "$(or $(MAXP),1)" "$(or $(DAYS),90)"
+key-create: ## 创建 API Key（交互式：make key-create；全可自定义，0=无限制）
+	@$(S)/create-key.sh
 
 key-list: ## 查看密钥元数据
 	@$(S)/list-keys.sh
