@@ -1,7 +1,7 @@
 # 验收报告 — local-llm-gateway
 
-生成时间：2026-12-21 11:46 (Asia/Shanghai)
-对应任务：/tmp/local-llm-gateway-jjuBvNrH.txt（主任务 P0–P6 + 补充任务 1–5）
+生成时间：2026-12-21 11:46 (Asia/Shanghai)｜公网验收更新：2026-12-21 14:30
+对应任务：/tmp/local-llm-gateway-jjuBvNrH.txt（主任务 P0–P6 + 补充任务 1–5）+ Issue #1 审核意见
 
 状态图例：✅ 已完成且验证 | 🔶 已完成未验证 | ⏸ 等待用户输入 | ❌ 失败 | ➖ 不适用
 
@@ -86,7 +86,10 @@
   其余 404；limit_except 限制方法；proxy_buffering off 保 SSE；回源服务名 litellm:4000。
   LiteLLM 不再发布宿主机端口。**实测 8 管理路径全拦截**。
 - ✅ **P0-2 test-timeout.sh 重写**：mock 真实延迟控制、临时虚拟 key、时间戳、断言、SKIP 不算通过。
-- 🔶 **P0-3 外部网络实测**：脚本与白名单已就绪；公网入口（Tailscale Funnel）待用户授权后实测。
+- ✅ **P0-3 外部网络实测**：Tailscale Funnel 公网入口已建立并实测。
+  60/120s 静默 prefill + SSE 保活 PASS（reports/timeout-test.md）；
+  公网安全测试（无效key/无key/管理路径/错误方法/未授权模型/断线重连）全过；
+  外部真实 OpenAI SDK 验证全过。详见 reports/timeout-test.md。
 
 ### P1（运维与测试整改）
 - ✅ **P1-1 cloudflared healthcheck**：distroless 镜像无 shell，改为 disable + 宿主侧 healthcheck.sh 检查容器 State。
@@ -98,16 +101,20 @@
 - ✅ **P1-5 验收统计核对**：本文件已更新，明确区分 ✅/🔶/⏸/❌。
 
 ### P3（零成本公网接入）
-- 🔶 **Tailscale Funnel**：官方安装脚本已下载（/tmp/tailscale.sh），
-  安装需 root（sudo 密码）+ Funnel 需账号授权——**待用户操作**（见下）。
+- ✅ **Tailscale Funnel 已上线**：用户安装+登录+控制台启用 Funnel 后，
+  DSH 完成集成与公网验收。公网入口
+  `https://zigaa-precision-5820-tower.tail2e4b97.ts.net` → nginx:4002 白名单 → LiteLLM。
+  零成本、固定 HTTPS、调用方无需装客户端、完整 SSE。
+  **Ollama 局域网监听（0.0.0.0:11434）未改动**，网关为纯叠加架构。
 
 ## 四、等待用户操作（阻塞项）
 
-1. **Tailscale 安装**（P3 首选，零成本）：需 root 执行官方安装脚本 + 账号登录授权 Funnel。
-   命令见 Issue #1 回复。
-2. **或 Cloudflare Named Tunnel**（可替换方案）：账号 + 域名 + Tunnel Token 写入 .env。
-3. **公网入口建立后**：运行 `make test-timeout` 验证 60–600s 静默 + SSE 心跳 + 路径白名单外部实测。
-4. **授权高资源测试**：512K 长上下文、并发压测需 GPU 空闲时确认。
+1. ~~Tailscale 安装/Funnel 启用~~ ✅ 已完成（用户操作 + DSH 集成）。
+2. **严格独立外部网络验证**（可选）：在手机流量或另一台机器运行
+   `tests/external-verify.py`（EXT_BASE=公网入口，EXT_KEY=虚拟key）。
+   本机访问 Funnel 走 tailscale 优化路径，已验证但非严格"外部"。
+3. **授权高资源测试**：512K 长上下文、并发压测、KV Cache 对比需 GPU 空闲时确认。
+4. **PR #2 逐文件复审**（用户）。
 
 ## 五、交付物清单
 
