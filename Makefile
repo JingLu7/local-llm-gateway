@@ -58,8 +58,14 @@ key-create: ## 创建 API Key（make key-create NAME=dsh MODELS=qwen4）
 key-list: ## 查看密钥元数据
 	@$(S)/list-keys.sh
 
-key-revoke: ## 撤销 API Key（make key-revoke KEY=<id或sk-...>）
-	@$(S)/revoke-key.sh "$(KEY)"
+key-revoke: ## 撤销 API Key（make key-revoke KEY=<别名或token前缀>；不带 KEY 则交互输入）
+	@if [ -z "$(KEY)" ]; then \
+		read -r -p "要撤销的 Key 别名或 token 前缀: " k; \
+	else \
+		k="$(KEY)"; \
+	fi; \
+	[ -n "$$k" ] || { echo "ERROR: 未提供 KEY（用法: make key-revoke KEY=dsh-local）"; exit 1; }; \
+	$(S)/revoke-key.sh "$$k"
 
 backup: ## 手动备份数据库+配置
 	@$(S)/backup.sh
