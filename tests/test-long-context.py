@@ -6,7 +6,7 @@
 """
 import json, os, sys, time, urllib.request, urllib.error
 
-BASE = os.environ.get("GATEWAY_URL", "http://127.0.0.1:4000")
+BASE = os.environ.get("GATEWAY_URL", "http://127.0.0.1:4002")
 env = {}
 with open(os.path.join(os.path.dirname(__file__), "..", ".env")) as f:
     for line in f:

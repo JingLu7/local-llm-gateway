@@ -40,7 +40,8 @@ fi
 
 check_one "db container"         sh -c '[ "$(docker inspect -f "{{.State.Health.Status}}" llmgw-db 2>/dev/null)" = healthy ]' || ok=0
 check_one "litellm container"    sh -c '[ "$(docker inspect -f "{{.State.Health.Status}}" llmgw-litellm 2>/dev/null)" = healthy ]' || ok=0
-check_one "litellm liveness"     curl -sf --max-time 5 "http://127.0.0.1:${LITELLM_PORT:-4000}/health/liveness" || ok=0
+check_one "proxy container"      sh -c '[ "$(docker inspect -f "{{.State.Health.Status}}" llmgw-proxy 2>/dev/null)" = healthy ]' || ok=0
+check_one "proxy healthz"        curl -sf --max-time 5 "http://127.0.0.1:${PROXY_PORT:-4002}/healthz" || ok=0
 # tunnel 仅在启用时检查
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^llmgw-cloudflared$'; then
   check_one "cloudflared container" sh -c '[ "$(docker inspect -f "{{.State.Status}}" llmgw-cloudflared 2>/dev/null)" = running ]' || ok=0

@@ -4,15 +4,18 @@ SHELL := /bin/bash
 DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 S := $(DIR)scripts
 
-.PHONY: bootstrap configure-tunnel start stop restart status health logs diagnose test \
-        test-long-context key-create key-list key-revoke backup restore verify-backup \
+.PHONY: bootstrap configure-tunnel configure-funnel start stop restart status health logs diagnose test \
+test-long-context test-timeout key-create key-list key-revoke backup restore verify-backup \
         update-check update rollback uninstall preflight
 
 bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
 	@$(S)/bootstrap.sh
 
-configure-tunnel: ## 配置公网隧道（需先填 CLOUDFLARE_TUNNEL_TOKEN）
+configure-tunnel: ## 配置 Cloudflare Named Tunnel（可替换方案，需域名）
 	@$(S)/configure-tunnel.sh
+
+configure-funnel: ## 配置 Tailscale Funnel 零成本公网入口（P3 首选，需 root+账号）
+	@$(S)/configure-funnel.sh
 
 start: ## 启动服务
 	@$(S)/start.sh start
@@ -26,8 +29,10 @@ restart: ## 重启服务
 status: ## 查看全部服务状态
 	@$(S)/status.sh
 
-health: ## 执行一次健康检查
-	@$(S)/healthcheck.sh && echo "HEALTHY" || echo "UNHEALTHY (exit $$?)"
+health: ## 执行一次健康检查（传播退出码：0=健康，非0=异常）
+	@$(S)/healthcheck.sh; rc=$$?; \
+	if [ $$rc -eq 0 ]; then echo "HEALTHY"; else echo "UNHEALTHY (exit $$rc)"; fi; \
+	exit $$rc
 
 logs: ## 跟踪运行日志（Ctrl-C 退出）
 	@cd $(DIR) && docker compose -f compose.yaml logs -f --tail 100
@@ -43,6 +48,9 @@ test: ## 基础回归测试（鉴权/模型列表/非流式）
 
 test-long-context: ## 长上下文测试（高资源消耗，需授权）
 	@$(DIR)tests/run-all.sh longcontext
+
+test-timeout: ## 公网入口超时/SSE 保活测试（需 TUNNEL_TEST_BASE，mock 不耗 GPU）
+	@$(DIR)tests/run-all.sh timeout
 
 key-create: ## 创建 API Key（make key-create NAME=dsh MODELS=qwen4）
 	@read -r -p "Key 名称: " n; $(S)/create-key.sh "$$n" "$(or $(MODELS),qwen4)" "$(or $(RPM),60)" "$(or $(TPM),200000)" "$(or $(MAXP),1)" "$(or $(DAYS),90)"

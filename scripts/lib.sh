@@ -14,29 +14,46 @@ mkdir -p "$LOG_DIR"
 log()  { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >&2; }
 die()  { log "ERROR: $*"; exit 1; }
 
-# 并发锁：防止两个脚本同时操作 docker
+# 并发锁：基于 flock（进程生命周期绑定）。
+# 审核意见 P1-2：mkdir+trap RETURN 的释放时机依赖函数返回，存在风险
+# （如函数内再 exit、或 RETURN trap 被覆盖）。flock 持有在文件描述符上，
+# 进程退出（含异常/被杀）由内核自动释放，无 stale lock 问题。
+#
+# 用法：
+#   with_lock <name> <<'EOF'
+#   ... 需要互斥的命令 ...
+#   EOF
+# 或函数式：
+#   with_lock_fn <name> some_function arg1 arg2
 with_lock() {
   local name="${1:-global}"
-  local lock="$LOCK_DIR/$name.lock"
+  local lockfile="$LOCK_DIR/$name.lock"
   mkdir -p "$LOCK_DIR"
-  if ! mkdir "$lock" 2>/dev/null; then
-    # 锁超过 10 分钟视为 stale
-    if [ -n "$(find "$lock" -mmin +10 2>/dev/null)" ]; then
-      log "WARN: stale lock $name removed"
-      rmdir "$lock" 2>/dev/null || true
-      mkdir "$lock" 2>/dev/null || die "cannot acquire lock $name"
-    else
-      die "another operation holds lock '$name' (lock: $lock)"
-    fi
+  # 以读模式打开锁文件（不存在则创建），fd 9
+  exec 9>"$lockfile" || die "cannot open lockfile $lockfile"
+  if ! flock -n 9; then
+    die "another operation holds lock '$name' (lockfile: $lockfile)"
   fi
-  # 注册清理：用全局变量记录，函数退出时释放
-  _ACTIVE_LOCK="$lock"
-  trap '_release_lock' RETURN
+  # 锁在 fd 9 上；函数返回或进程退出时 fd 关闭，内核自动释放
+  LOCK_HELD_FD=9
 }
 
+# 释放当前 with_lock 持有的锁（显式调用；通常无需，fd 关闭即释放）
 _release_lock() {
-  [ -n "${_ACTIVE_LOCK:-}" ] && rmdir "$_ACTIVE_LOCK" 2>/dev/null || true
-  _ACTIVE_LOCK=""
+  if [ -n "${LOCK_HELD_FD:-}" ]; then
+    eval "exec ${LOCK_HELD_FD}>&-" 2>/dev/null || true
+    LOCK_HELD_FD=""
+  fi
+}
+
+# 函数式加锁执行：with_lock_fn <name> <function> [args...]
+with_lock_fn() {
+  local name="${1:-global}"; shift
+  with_lock "$name" || return $?
+  "$@"
+  local rc=$?
+  _release_lock
+  return $rc
 }
 
 compose() {
@@ -62,4 +79,9 @@ check_disk_space() {
   local avail_gb
   avail_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
   echo "$avail_gb"
+}
+
+# 网关 API 基址：统一走白名单代理（llmgw-proxy），不再直连 litellm:4000
+gateway_url() {
+  echo "http://127.0.0.1:${PROXY_PORT:-4002}"
 }

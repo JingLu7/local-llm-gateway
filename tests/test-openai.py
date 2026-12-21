@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""test-openai.py — OpenAI SDK 兼容性测试（非流式 + 多轮）
-使用 requests 直接打 OpenAI 兼容端点，避免 SDK 依赖；若环境有 openai 包则一并验证。
+"""test-openai.py — OpenAI SDK 真实兼容性测试（审核意见 P1-3）
+使用真实 openai SDK 验证：非流式、流式(SSE)、Tool Calling、模型列表。
+要求环境已安装 openai 包；未安装则报错退出（不再静默 SKIP 算通过）。
 """
 import json, os, sys, urllib.request, urllib.error
 
-BASE = os.environ.get("GATEWAY_URL", "http://127.0.0.1:4000")
-# 从 .env 读 master key（仅测试用）
+BASE = os.environ.get("GATEWAY_URL", "http://127.0.0.1:4002")
 env = {}
 with open(os.path.join(os.path.dirname(__file__), "..", ".env")) as f:
     for line in f:
@@ -16,52 +16,80 @@ KEY = env.get("LITELLM_MASTER_KEY", "")
 if not KEY:
     print("FAIL: no master key in .env"); sys.exit(1)
 
-def chat(messages, max_tokens=32, stream=False):
-    body = {"model": "qwen4", "messages": messages, "max_tokens": max_tokens, "stream": stream}
-    req = urllib.request.Request(
-        BASE + "/v1/chat/completions",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {KEY}"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()[:300]
-
+MODEL = os.environ.get("TEST_MODEL", "qwen4")
 fails = 0
-# 1. 非流式
-st, resp = chat([{"role": "user", "content": "回复一个字：好"}], max_tokens=16)
-if st == 200 and resp.get("choices"):
-    print(f"PASS: non-stream chat (finish={resp['choices'][0].get('finish_reason')}, usage={resp.get('usage',{}).get('completion_tokens')}tok)")
-else:
-    print(f"FAIL: non-stream chat: {st} {resp}"); fails += 1
 
-# 2. 多轮上下文
-msgs = [
-    {"role": "user", "content": "我叫淘铭，记住这个名字。"},
-]
-st, r1 = chat(msgs, max_tokens=32)
-if st == 200:
-    msgs += [{"role": "assistant", "content": r1["choices"][0]["message"]["content"]},
-             {"role": "user", "content": "我叫什么名字？只回答名字"}]
-    st, r2 = chat(msgs, max_tokens=32)
-    if st == 200 and "淘铭" in r2["choices"][0]["message"]["content"]:
-        print("PASS: multi-turn context retained")
-    else:
-        print(f"FAIL: multi-turn: {st} {str(r2)[:200]}"); fails += 1
-else:
-    print(f"FAIL: first turn {st}"); fails += 1
-
-# 3. openai SDK（若可用）
+# ---------- 1. 真实 openai SDK ----------
 try:
     from openai import OpenAI
-    client = OpenAI(base_url=BASE + "/v1", api_key=KEY, timeout=120)
-    r = client.chat.completions.create(model="qwen4", messages=[{"role": "user", "content": "1+1=?只回答数字"}], max_tokens=16)
-    print(f"PASS: openai SDK ({r.choices[0].message.content.strip()[:20]})")
 except ImportError:
-    print("SKIP: openai SDK not installed")
-except Exception as e:
-    print(f"FAIL: openai SDK: {e}"); fails += 1
+    print("FAIL: openai SDK not installed (pip install openai). 审核要求真实 SDK 测试，不可跳过。")
+    sys.exit(1)
 
+client = OpenAI(base_url=BASE + "/v1", api_key=KEY, timeout=180, max_retries=0)
+
+# 1a. 模型列表
+try:
+    models = client.models.list()
+    ids = [m.id for m in models.data]
+    if MODEL in ids:
+        print(f"PASS: SDK models.list contains {MODEL} (got {ids})")
+    else:
+        print(f"FAIL: SDK models.list missing {MODEL}: {ids}"); fails += 1
+except Exception as e:
+    print(f"FAIL: SDK models.list: {e}"); fails += 1
+
+# 1b. 非流式
+try:
+    r = client.chat.completions.create(
+        model=MODEL, messages=[{"role": "user", "content": "1+1=?只回答数字"}], max_tokens=16)
+    print(f"PASS: SDK non-stream ({r.choices[0].message.content.strip()[:20]!r})")
+except Exception as e:
+    print(f"FAIL: SDK non-stream: {e}"); fails += 1
+
+# 1c. 流式 SSE（真实 SDK 迭代）
+try:
+    stream = client.chat.completions.create(
+        model=MODEL, messages=[{"role": "user", "content": "从1数到5"}],
+        max_tokens=48, stream=True)
+    chunks, first, text = 0, None, ""
+    import time
+    t0 = time.time()
+    for c in stream:
+        chunks += 1
+        if c.choices and c.choices[0].delta.content:
+            if first is None:
+                first = time.time() - t0
+            text += c.choices[0].delta.content
+    if chunks > 1 and first is not None:
+        print(f"PASS: SDK stream ({chunks} chunks, first={first:.2f}s)")
+    else:
+        print(f"FAIL: SDK stream chunks={chunks} first={first}"); fails += 1
+except Exception as e:
+    print(f"FAIL: SDK stream: {e}"); fails += 1
+
+# 1d. Tool Calling（真实 SDK tools 参数）
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "获取城市天气",
+        "parameters": {"type": "object",
+                       "properties": {"city": {"type": "string"}},
+                       "required": ["city"]},
+    }
+}]
+try:
+    r = client.chat.completions.create(
+        model=MODEL, messages=[{"role": "user", "content": "北京天气？用工具查"}],
+        tools=tools, tool_choice="auto", max_tokens=128)
+    tc = r.choices[0].message.tool_calls
+    if tc and tc[0].function.name == "get_weather":
+        print(f"PASS: SDK tool_calls ({tc[0].function.arguments[:50]})")
+    else:
+        print(f"FAIL: SDK no tool_calls: {r.choices[0].message.content[:80]!r}"); fails += 1
+except Exception as e:
+    print(f"FAIL: SDK tools: {e}"); fails += 1
+
+print(f"\nopenai SDK tests: {'ALL PASS' if fails==0 else str(fails)+' FAILED'}")
 sys.exit(1 if fails else 0)

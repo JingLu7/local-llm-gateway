@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCENARIO = "client-cancel"
 HEARTBEAT = False
+PREFILL_SECS = 0   # 精确首 token 前静默秒数（独立于 scenario，审核意见 P0-2）
+WORD_COUNT = 56    # 流式输出词数（超时测试可调小以隔离 prefill 延迟）
 
 def sse(obj):
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode()
@@ -63,10 +65,16 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
-        # 静默 prefill 类
+        # 静默 prefill 类（scenario 指定）
         if sc.startswith("prefill-"):
             secs = int(sc.split("-")[1])
             time.sleep(secs)   # 首 token 前完全静默
+
+        # 精确 prefill 控制（--prefill-secs，审核意见 P0-2：真实控制延迟而非仅改标签）
+        if PREFILL_SECS > 0:
+            sys.stderr.write(f"[mock] prefill silence {PREFILL_SECS}s start={time.time():.3f}\n")
+            time.sleep(PREFILL_SECS)
+            sys.stderr.write(f"[mock] prefill silence end={time.time():.3f}\n")
 
         # 开始 SSE 流
         self.send_response(200)
@@ -104,7 +112,8 @@ class H(BaseHTTPRequestHandler):
                         {"index": 0, "function": {"arguments": piece}}]})))
                 send_chunk(sse(chunk({}, finish="tool_calls")))
             else:
-                words = ["这是", "一个", "模拟", "流式", "输出", "测试", "。"] * 8
+                base = ["这是", "一个", "模拟", "流式", "输出", "测试", "。"]
+                words = (base * ((WORD_COUNT // len(base)) + 1))[:WORD_COUNT]
                 for i, w in enumerate(words):
                     if self.client_cancelled():
                         return
@@ -135,10 +144,16 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", default="client-cancel")
     ap.add_argument("--heartbeat", action="store_true")
+    ap.add_argument("--prefill-secs", type=float, default=0,
+                    help="首 token 前精确静默秒数（独立于 scenario）")
+    ap.add_argument("--words", type=int, default=56,
+                    help="流式输出词数（超时测试设小以隔离 prefill）")
     ap.add_argument("--port", type=int, default=4001)
     args = ap.parse_args()
     SCENARIO = args.scenario
     HEARTBEAT = args.heartbeat
+    PREFILL_SECS = args.prefill_secs
+    WORD_COUNT = args.words
     srv = ThreadingHTTPServer(("0.0.0.0", args.port), H)
-    sys.stderr.write(f"[mock] scenario={SCENARIO} heartbeat={HEARTBEAT} port={args.port}\n")
+    sys.stderr.write(f"[mock] scenario={SCENARIO} heartbeat={HEARTBEAT} prefill_secs={PREFILL_SECS} words={WORD_COUNT} port={args.port}\n")
     srv.serve_forever()
