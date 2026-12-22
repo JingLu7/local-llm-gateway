@@ -6,7 +6,8 @@ S := $(DIR)scripts
 
 .PHONY: bootstrap configure-tunnel configure-funnel start stop restart status health logs diagnose test \
 test-long-context test-timeout key-create key-list key-revoke backup restore verify-backup \
-        update-check update rollback uninstall preflight
+        update-check update rollback uninstall preflight \
+        voice-install voice-uninstall voice-status
 
 bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
 	@$(S)/bootstrap.sh
@@ -89,6 +90,18 @@ rollback: ## 回滚到上次升级前版本
 
 uninstall: ## 卸载（容器；数据卷需二次确认）
 	@$(S)/uninstall.sh
+
+voice-install: ## 安装 ASR/TTS 为 systemd 服务（崩溃自启+开机自启）
+	@$(S)/voice-systemd-install.sh
+
+voice-uninstall: ## 卸载 ASR/TTS systemd 服务
+	@$(S)/voice-systemd-uninstall.sh
+
+voice-status: ## 查看语音服务状态
+	@systemctl --user status voice-asr.service voice-tts.service --no-pager 2>/dev/null | grep -E 'Active:|Main PID|voice-' || echo "(语音服务未安装)"
+	@echo "--- 健康检查 ---"
+	@curl -sf --max-time 3 http://127.0.0.1:8000/openapi.json >/dev/null 2>&1 && echo "ASR:8000 OK" || echo "ASR:8000 未就绪"
+	@curl -sf --max-time 3 http://127.0.0.1:8010/health >/dev/null 2>&1 && echo "TTS:8010 OK" || echo "TTS:8010 未就绪"
 
 help: ## 显示本帮助
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'
