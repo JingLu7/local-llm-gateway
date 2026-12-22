@@ -20,6 +20,24 @@ model_list:
       max_input_tokens: 480000   # 预留输出与模板开销，< 524288 真悬崖
       max_output_tokens: 32768
 
+  # Issue #3: 语音模型别名（仅用于模型发现，实际路由由 nginx 直接转发到 ASR/TTS 服务）
+  # 这些模型不通过 LiteLLM 路由，客户端通过 /v1/audio/speech 和 /v1/audio/transcriptions 访问
+  - model_name: tts-local
+    litellm_params:
+      model: openai/tts-local    # 占位符，实际不路由
+      api_base: http://tts:8010/v1
+    model_info:
+      base_modelid: cosyvoice3-0.5b
+      mode: tts
+
+  - model_name: asr-local
+    litellm_params:
+      model: openai/asr-local    # 占位符，实际不路由
+      api_base: http://asr:8000/v1
+    model_info:
+      base_modelid: fun-asr-nano
+      mode: asr
+
 litellm_settings:
   # 长上下文 + 流式：超时放宽（Cloudflare 侧超时无法由此绕过，见 docs/architecture.md）
   request_timeout: 1800
