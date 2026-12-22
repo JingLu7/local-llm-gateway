@@ -51,8 +51,9 @@ case "$mode" in
   longcontext) run test-long-context.py ;;
   timeout) run test-timeout.sh ;;
   vision) run test-vision.py ;;
+  voice)  run test-voice.sh ;;
   recovery) run test-recovery.sh ;;
-  all) for m in test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-recovery.sh; do run "$m"; done ;;
+  all) for m in test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-voice.sh test-recovery.sh; do run "$m"; done ;;
   *) echo "usage: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|recovery|all}"; exit 2 ;;
 esac
 exit $rc

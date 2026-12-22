@@ -79,7 +79,7 @@ services:
       - no-new-privileges:true
 
   llmgw-proxy:
-    # 公网入口白名单反向代理（P0-1）：独立于穿透供应商，仅放行推理 API
+    # 公网入口白名单反向代理（P0-1 + 语音扩展）：独立于穿透供应商，仅放行推理 API
     image: nginx:1.29-alpine
     container_name: llmgw-proxy
     restart: unless-stopped
@@ -89,6 +89,11 @@ services:
     ports:
       # 仅绑回环；公网经 cloudflared/tailscale funnel 转发到本端口
       - "${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-4002}:4002"
+    extra_hosts:
+      # ASR/TTS 是宿主机进程（非容器），经 host-gateway 访问。
+      # 用服务别名 asr/tts 让 nginx 配置保持可读（proxy_pass http://asr:8000）。
+      - "asr:host-gateway"
+      - "tts:host-gateway"
     volumes:
       - ./config/llmgw-proxy.nginx.conf:/etc/nginx/conf.d/default.conf:ro
     healthcheck:
