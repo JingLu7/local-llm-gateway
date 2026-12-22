@@ -72,6 +72,19 @@ systemctl --user enable --now gateway-health.timer gateway-backup.timer
 注：脚本内路径为绝对路径 `/data/taoming/model/a-project/local-llm-gateway`，
 若项目迁移需同步修改 systemd 单元与脚本。
 
+## 语音服务 systemd 管理（ASR/TTS，2026-12-22 新增）
+
+ASR（Fun-ASR-Nano:8000）与 TTS（CosyVoice3:8010）可纳入 user-level systemd，
+崩溃自动重启 + 开机自启 + 启动前清理残留显存：
+
+```bash
+make voice-install     # 安装（需 Linger=yes：sudo loginctl enable-linger zigaa）
+make voice-status      # 查看状态
+make voice-uninstall   # 卸载
+```
+
+详见 docs/voice-gateway.md「systemd 管理」节。
+
 ## 公网接入（P3，需用户操作）
 
 见 `scripts/configure-tunnel.sh` 输出的引导清单。核心：

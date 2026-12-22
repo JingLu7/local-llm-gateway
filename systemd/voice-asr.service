@@ -1,0 +1,42 @@
+[Unit]
+Description=Fun-ASR-Nano 语音识别服务（vLLM，端口 8000）
+# 在 ollama 之后启动：qwen4 常驻优先占显存，ASR 用剩余显存（--gpu-memory-utilization 0.08）
+After=ollama.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 以 zigaa 用户运行（user-level systemd，与 ollama 一致）
+# vLLM 多进程：主进程 + VLLM::EngineCore 子进程
+# ExecStartPre 清理崩溃残留的孤儿 EngineCore（防显存泄漏，见 AGENTS.md 显存纪律）
+ExecStartPre=/data/taoming/model/a-project/local-llm-gateway/scripts/voice-cleanup.sh
+ExecStart=/home/zigaa/.conda/envs/funasr-vllm/bin/python serve_vllm.py \
+    --model /data/taoming/vllm/models/Fun-ASR-Nano-2512 \
+    --hub ms --device cuda:0 --port 8000 \
+    --gpu-memory-utilization 0.08 --max-model-len 2048 \
+    --spk-model "" --vad-model ""
+WorkingDirectory=/data/taoming/vllm/FunASR/examples/industrial_data_pretraining/fun_asr_nano
+
+# 环境变量（TMPDIR 指到 /data，遵循下载纪律不写系统盘）
+Environment=TMPDIR=/data/taoming/cache/tmp
+Environment=PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True,max_split_size_mb:256
+Environment=HOME=/home/zigaa
+Environment=PATH=/home/zigaa/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# 崩溃自动重启：vLLM 启动慢（加载模型 ~30-60s），用较长重启间隔避免风暴
+Restart=on-failure
+RestartSec=15
+# 启动超时：vLLM 加载模型可能较慢，给足 5 分钟
+TimeoutStartSec=300
+# 停止时清理整个进程组（含 EngineCore 子进程），防孤儿残留
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# 日志进 journal（可用 journalctl --user -u voice-asr.service 查看）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=voice-asr
+
+[Install]
+WantedBy=default.target

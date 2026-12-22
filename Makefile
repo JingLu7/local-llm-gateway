@@ -4,15 +4,19 @@ SHELL := /bin/bash
 DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 S := $(DIR)scripts
 
-.PHONY: bootstrap configure-tunnel start stop restart status health logs diagnose test \
-        test-long-context key-create key-list key-revoke backup restore verify-backup \
-        update-check update rollback uninstall preflight
+.PHONY: bootstrap configure-tunnel configure-funnel start stop restart status health logs diagnose test \
+test-long-context test-timeout key-create key-list key-revoke backup restore verify-backup \
+        update-check update rollback uninstall preflight \
+        voice-install voice-uninstall voice-status
 
 bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
 	@$(S)/bootstrap.sh
 
-configure-tunnel: ## 配置公网隧道（需先填 CLOUDFLARE_TUNNEL_TOKEN）
+configure-tunnel: ## 配置 Cloudflare Named Tunnel（可替换方案，需域名）
 	@$(S)/configure-tunnel.sh
+
+configure-funnel: ## 配置 Tailscale Funnel 零成本公网入口（P3 首选，需 root+账号）
+	@$(S)/configure-funnel.sh
 
 start: ## 启动服务
 	@$(S)/start.sh start
@@ -26,8 +30,10 @@ restart: ## 重启服务
 status: ## 查看全部服务状态
 	@$(S)/status.sh
 
-health: ## 执行一次健康检查
-	@$(S)/healthcheck.sh && echo "HEALTHY" || echo "UNHEALTHY (exit $$?)"
+health: ## 执行一次健康检查（传播退出码：0=健康，非0=异常）
+	@$(S)/healthcheck.sh; rc=$$?; \
+	if [ $$rc -eq 0 ]; then echo "HEALTHY"; else echo "UNHEALTHY (exit $$rc)"; fi; \
+	exit $$rc
 
 logs: ## 跟踪运行日志（Ctrl-C 退出）
 	@cd $(DIR) && docker compose -f compose.yaml logs -f --tail 100
@@ -44,14 +50,23 @@ test: ## 基础回归测试（鉴权/模型列表/非流式）
 test-long-context: ## 长上下文测试（高资源消耗，需授权）
 	@$(DIR)tests/run-all.sh longcontext
 
-key-create: ## 创建 API Key（make key-create NAME=dsh MODELS=qwen4）
-	@read -r -p "Key 名称: " n; $(S)/create-key.sh "$$n" "$(or $(MODELS),qwen4)" "$(or $(RPM),60)" "$(or $(TPM),200000)" "$(or $(MAXP),1)" "$(or $(DAYS),90)"
+test-timeout: ## 公网入口超时/SSE 保活测试（需 TUNNEL_TEST_BASE，mock 不耗 GPU）
+	@$(DIR)tests/run-all.sh timeout
+
+key-create: ## 创建 API Key（交互式：make key-create；全可自定义，0=无限制）
+	@$(S)/create-key.sh
 
 key-list: ## 查看密钥元数据
 	@$(S)/list-keys.sh
 
-key-revoke: ## 撤销 API Key（make key-revoke KEY=<id或sk-...>）
-	@$(S)/revoke-key.sh "$(KEY)"
+key-revoke: ## 撤销并删除 API Key（释放别名；make key-revoke KEY=<别名>）
+	@if [ -z "$(KEY)" ]; then \
+		read -r -p "要撤销的 Key 别名或 token 前缀: " k; \
+	else \
+		k="$(KEY)"; \
+	fi; \
+	[ -n "$$k" ] || { echo "ERROR: 未提供 KEY（用法: make key-revoke KEY=dsh-local）"; exit 1; }; \
+	$(S)/revoke-key.sh "$$k"
 
 backup: ## 手动备份数据库+配置
 	@$(S)/backup.sh
@@ -75,6 +90,18 @@ rollback: ## 回滚到上次升级前版本
 
 uninstall: ## 卸载（容器；数据卷需二次确认）
 	@$(S)/uninstall.sh
+
+voice-install: ## 安装 ASR/TTS 为 systemd 服务（崩溃自启+开机自启）
+	@$(S)/voice-systemd-install.sh
+
+voice-uninstall: ## 卸载 ASR/TTS systemd 服务
+	@$(S)/voice-systemd-uninstall.sh
+
+voice-status: ## 查看语音服务状态
+	@systemctl --user status voice-asr.service voice-tts.service --no-pager 2>/dev/null | grep -E 'Active:|Main PID|voice-' || echo "(语音服务未安装)"
+	@echo "--- 健康检查 ---"
+	@curl -sf --max-time 3 http://127.0.0.1:8000/openapi.json >/dev/null 2>&1 && echo "ASR:8000 OK" || echo "ASR:8000 未就绪"
+	@curl -sf --max-time 3 http://127.0.0.1:8010/health >/dev/null 2>&1 && echo "TTS:8010 OK" || echo "TTS:8010 未就绪"
 
 help: ## 显示本帮助
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'

@@ -1,0 +1,37 @@
+[Unit]
+Description=CosyVoice3 语音合成服务（vLLM，端口 8010）
+# 在 ollama 之后启动：qwen4 常驻优先占显存，TTS 用剩余显存（gpu_memory_utilization=0.05）
+After=ollama.service network-online.target voice-asr.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 以 zigaa 用户运行（user-level systemd）
+# vLLM 多进程：主进程 + VLLM::EngineCore 子进程
+# ExecStartPre 清理崩溃残留的孤儿 EngineCore（防显存泄漏，见 AGENTS.md 显存纪律）
+ExecStartPre=/data/taoming/model/a-project/local-llm-gateway/scripts/voice-cleanup.sh
+ExecStart=/data/taoming/conda-envs/cosyvoice/bin/python tts-server.py --port 8010
+WorkingDirectory=/data/taoming/vllm/CosyVoice
+
+# 环境变量（TMPDIR 指到 /data，遵循下载纪律不写系统盘）
+Environment=TMPDIR=/data/taoming/cache/tmp
+Environment=HOME=/home/zigaa
+Environment=PATH=/home/zigaa/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# 崩溃自动重启：vLLM 启动慢（加载模型 ~30-60s），用较长重启间隔避免风暴
+Restart=on-failure
+RestartSec=15
+# 启动超时：CosyVoice3 加载模型 + vLLM 初始化可能较慢，给足 5 分钟
+TimeoutStartSec=300
+# 停止时清理整个进程组（含 EngineCore 子进程），防孤儿残留
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# 日志进 journal（可用 journalctl --user -u voice-tts.service 查看）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=voice-tts
+
+[Install]
+WantedBy=default.target

@@ -52,9 +52,9 @@ for i in $(seq 1 24); do
   db_state=$(docker inspect -f '{{.State.Health.Status}}' llmgw-db 2>/dev/null || echo starting)
   ll_state=$(docker inspect -f '{{.State.Health.Status}}' llmgw-litellm 2>/dev/null || echo starting)
   if [ "$db_state" = healthy ] && { [ "$ll_state" = healthy ] || [ "$ll_state" = starting ]; }; then
-    # litellm 首次启动要跑 DB migration，liveness 通过即可
-    if curl -sf --max-time 5 http://127.0.0.1:${LITELLM_PORT:-4000}/health/liveness >/dev/null 2>&1; then
-      log "gateway healthy: db=$db_state litellm liveness OK"
+    # litellm 首次启动要跑 DB migration；等 proxy healthy 且其 healthz 通过
+    if curl -sf --max-time 5 "http://127.0.0.1:${PROXY_PORT:-4002}/healthz" >/dev/null 2>&1; then
+      log "gateway healthy: db=$db_state litellm=$ll_state proxy healthz OK"
       log "bootstrap done. Next: make key-create / make test"
       exit 0
     fi
