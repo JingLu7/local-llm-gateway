@@ -1,0 +1,5 @@
+{
+  "mode": "auto",
+  "_说明": "合并开关。auto=PR 打好 deliver 标签后交付流水线自动审查合并，事后通知；manual=PR 开好后不打 deliver，改为发卡片等本人确认，本人同意后再打标签进入交付。改这个文件即可切换，不用动规则。",
+  "_切换命令": "echo '{\"mode\":\"manual\"}' > /data/taoming/model/a-project/local-llm-gateway/ops/merge-mode.json"
+}
