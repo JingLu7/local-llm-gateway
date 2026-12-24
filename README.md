@@ -19,8 +19,8 @@ make help         # 全部命令
 ```python
 from openai import OpenAI
 client = OpenAI(
-    base_url="http://127.0.0.1:4000/v1",   # 本地
-    # base_url="https://zigaa-precision-5820-tower.tail2e4b97.ts.net/v1",  # 公网（Tailscale Funnel）
+    base_url="http://127.0.0.1:4002/v1",   # 本地（经白名单代理；4000 是容器内端口，宿主机不发布）
+    # base_url="https://<host>.<tailnet>.ts.net/v1",  # 公网（Tailscale Funnel，make configure-funnel 输出）
     api_key="sk-<虚拟Key>",
 )
 resp = client.chat.completions.create(
@@ -47,14 +47,16 @@ model = "qwen4"
 
 [model_providers.remote-qwen]
 name = "Remote Qwen"
-base_url = "https://zigaa-precision-5820-tower.tail2e4b97.ts.net/v1"
+base_url = "https://<host>.<tailnet>.ts.net/v1"  # make configure-funnel 输出的公网地址
 env_key = "QWEN_API_KEY"
 wire_api = "responses"
 supports_websockets = false
 ```
 
 本机访问可把 base_url 换成 `http://127.0.0.1:4002/v1`（经白名单代理；4000 是 LiteLLM
-容器内端口，宿主机不发布）。**base_url 只填到 `/v1`，不要带尾部斜杠或更多路径。**
+容器内端口，宿主机不发布）。公网 base_url 用 `make configure-funnel` 实际输出的
+`https://<host>.<tailnet>.ts.net/v1`（tailnet 改名或重装后会变，不要写死文档地址）。
+**base_url 只填到 `/v1`，不要带尾部斜杠或更多路径。**
 
 **2. 安全输入 Key**（不进命令行历史、不写入文件）：
 
@@ -89,7 +91,7 @@ curl -N "$BASE_URL/responses" \
 |---|---|
 | 401 | Key 错误/过期；`make key-list` 核对，`make key-create` 重签 |
 | 404 whitelist_reject | base_url 路径不对（必须 `/v1` 结尾）或用了不支持的路径 |
-| 流式卡住 | 服务端 `docker logs llmgw-litellm --tail 20`；模型正忙时排队属正常（qwen4 并发 2） |
+| 流式卡住 | 服务端 `docker logs llmgw-litellm --tail 20`；模型正忙时排队属正常（Ollama NUM_PARALLEL=1 硬串行；长 prefill 也需等待） |
 | 工具不执行 | 工具由 Codex 客户端本地执行，检查 Codex 侧沙箱/审批设置；qwen4 工具调用有波动，Codex 会自动多轮重试 |
 | 529/超时 | 上游 Ollama 负载高；避开 GPU 高峰或减小 max_output_tokens |
 
