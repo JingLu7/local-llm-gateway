@@ -13,6 +13,7 @@ logs/
 .lock/
 .health/
 reports/key-audit.txt
+reports/key-audit-revoked.txt
 
 # Python
 __pycache__/
