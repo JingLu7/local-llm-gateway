@@ -49,7 +49,10 @@ litellm_settings:
   # 禁止静默重试已开始生成的请求（避免重复 prefill / 重复工具调用）
   num_retries: 0
   # 不记录请求体（默认关闭 prompt 日志）
-  drop_params: false             # 禁止静默丢弃客户端参数（如 tools/thinking）
+  # Issue #9: 不再显式 drop_params:false。LiteLLM 对 agentic CLI（Codex/Claude Code/
+  # Copilot/opencode 的 User-Agent）默认自动 drop 不支持的参数；显式 false 会禁用该保护，
+  # 导致 Codex 的 parallel_tool_calls/prompt_cache_key 被 ollama 拒绝（UnsupportedParamsError）。
+  # 删除此行后：Codex 等 CLI 请求自动 drop；普通 API 调用（无 CLI UA）不受影响，仍严格校验参数。
   json_logs: true
 
 general_settings:

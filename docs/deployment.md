@@ -46,7 +46,7 @@ local-llm-gateway/
 | max_input_tokens | 480000 | < 524287 真悬崖，预留输出+模板开销 |
 | request_timeout / stream_timeout | 1800s | 长 prefill；注意这不能绕过 Cloudflare 524 |
 | num_retries | 0 | 禁止重复推理/重复工具调用 |
-| drop_params | false | 禁止静默丢弃 tools/thinking 等参数 |
+| drop_params | 不显式设置（默认） | LiteLLM 按 User-Agent 自动 drop：agentic CLI（Codex 等）丢上游不支持的参数，普通 API 调用仍严格校验拒绝（Issue #9） |
 | STORE_MODEL_IN_DB | True（compose env） | 模型入数据库管理 |
 
 ## 环境变量（.env）
