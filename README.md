@@ -97,6 +97,12 @@ curl -N "$BASE_URL/responses" \
 与 chat 路径特性一致）；`supports_websockets` 必须为 false（网关未实现 WebSocket）；
 Windows 桌面端未实测，本节仅覆盖 CLI。
 
+**验证范围（实测）**：codex-cli 0.125.0（Linux）经公网入口完成纯文本问答与读文件
+闭环（工具真实执行、结果回传），退出码 0；Issue #9 的 parallel_tool_calls/
+prompt_cache_key 兼容已修复（LiteLLM 按 Codex User-Agent 自动 drop 不支持参数，
+普通 API 调用参数保护不变）。用户侧 codex-cli 0.180.0-alpha.5.1（Windows）接口
+行为一致（同一 /v1/responses 端点），桌面端未实测。
+
 ## 文档
 
 - [架构](docs/architecture.md) — 组件、网络、设计决策

@@ -36,6 +36,27 @@ chat 的 assistant.tool_calls / tool 消息）。
 | Bearer Key 鉴权 | ✅ | 与其他接口同一 auth_request 机制 |
 | 限流/用量 | ✅ | 走 LiteLLM 统一 key 校验（RPM/TPM/并发对 responses 同样生效） |
 
+## Issue #9 修复：Codex 参数兼容（2026-12-24）
+
+**问题**：Codex CLI 真实请求携带 `parallel_tool_calls` 和 `prompt_cache_key`，
+被 LiteLLM 以 `UnsupportedParamsError: ollama does not support parameters` 拒绝，
+首轮对话即失败。
+
+**根因**：`config/litellm.yaml` 显式设置 `drop_params: false`（为保护 tools/thinking
+参数不被静默丢弃）。但 LiteLLM 对 agentic CLI 客户端（User-Agent 匹配
+`codex[-_ /]`、Claude Code、Copilot Chat、opencode）有**自动 drop 保护**：
+检测到这些客户端时自动丢弃上游不支持的参数。显式 `false` 会禁用该保护。
+
+**修复**：删除 `litellm_settings.drop_params` 显式行（回到默认 None）。效果：
+- Codex 等 agentic CLI 请求（按 User-Agent 识别）→ 自动 drop 不支持参数 ✅
+- 普通 API 调用（无 CLI UA）→ 参数保护不变，不支持参数仍被拒绝 ✅
+- 非全局 drop：仅对识别为 agentic CLI 的请求生效，`tools`/流式/工具回传不受影响
+
+**真实客户端验收**（codex-cli 0.125.0，Linux；用户 Windows 端为 0.180.0-alpha.5.1）：
+- `codex exec` 纯文本问答 → 退出码 0 ✅
+- 读文件闭环：模型调用 `cat secret.txt`，工具真实执行，随机值 `XKCD31a83a69` 正确返回 ✅
+- 已知波动：qwen4 经桥接调工具后可能生成无关后续命令（模型特性，Codex 多轮重试可收敛）
+
 ## 已知限制
 
 1. **qwen4 工具调用波动**：经 responses 桥接调用工具时，模型可能多轮重试才收敛
