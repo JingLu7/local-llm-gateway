@@ -1,0 +1,92 @@
+# 完整检查：交付流水线（agent-autoloop plugins/delivery）在合并前等待的工作流，
+# ops/delivery.json 的 check 段指向它（workflow: check.yml, job: check）。
+#
+# 触发类型必须带 ready_for_review：delivery 会把草稿 PR 转正式来触发检查，
+# 只接受转正式之后新跑的检查（见 agent-autoloop plugins/delivery/delivery.ts fullCheck）。
+#
+# 本仓库是私有网关（LiteLLM + PostgreSQL + 反向代理），运行时依赖本机 Ollama 与 Docker，
+# CI 上无法起真实服务，所以这里只做不依赖运行环境的静态检查：
+# - shell 脚本语法（bash -n）
+# - Python 测试脚本编译（py_compile）
+# - Node 脚本语法（node --check）
+# - YAML/JSON 配置解析（compose.yaml、litellm.yaml、delivery.json、merge-mode.json）
+# 真实回归测试（make test）在部署机上跑，不进 CI。
+name: check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install yamllint
+        run: pip install yamllint
+
+      - name: Shell syntax check
+        run: |
+          set -e
+          for f in scripts/*.sh tests/*.sh; do
+            [ -e "$f" ] || continue
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: Python compile check
+        run: |
+          set -e
+          for f in tests/*.py; do
+            [ -e "$f" ] || continue
+            echo "py_compile $f"
+            python3 -m py_compile "$f"
+          done
+
+      - name: Node syntax check
+        run: |
+          set -e
+          for f in ops/*.mjs; do
+            [ -e "$f" ] || continue
+            echo "node --check $f"
+            node --check "$f"
+          done
+
+      - name: YAML/JSON parse check
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, yaml
+          for path in ("compose.yaml", "config/litellm.yaml"):
+              yaml.safe_load(open(path, encoding="utf-8"))
+              print("yaml ok:", path)
+          for path in ("ops/delivery.json", "ops/merge-mode.json"):
+              json.load(open(path, encoding="utf-8"))
+              print("json ok:", path)
+          PY
+
+      - name: yamllint (compose + workflow)
+        run: |
+          set -e
+          yamllint -d "{extends: relaxed, rules: {line-length: disable, document-start: disable}}" \
+            compose.yaml .github/workflows/check.yml
