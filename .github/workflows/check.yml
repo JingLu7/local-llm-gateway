@@ -65,6 +65,11 @@ jobs:
           set -e
           python3 tests/test-update-check-proxy.py
 
+      - name: Tunnel config regression (Issue #17)
+        run: |
+          set -e
+          python3 tests/test-tunnel-config.py
+
       - name: Shell syntax check
         run: |
           set -e
