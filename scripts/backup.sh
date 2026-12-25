@@ -21,13 +21,24 @@ docker cp llmgw-db:/tmp/llmgw-$TS.dump "$STAGE/db.dump"
 docker exec llmgw-db rm -f /tmp/llmgw-$TS.dump
 
 # 2. 配置与 .env（敏感，单独打包并收紧权限）
-tar -czf "$STAGE/config.tar.gz" -C "$PROJECT_DIR" \
-  .env compose.yaml config/ 2>/dev/null || true
+# Issue #13：打包失败（如 .env 缺失，tar rc=2）必须中止——旧写法 `|| true` 把失败
+# 吞成"成功"，产出缺密钥配置的"备份"并报告成功，灾难恢复时才发现备份不可用。
+# 不再 2>/dev/null：tar 的报错要留在日志里便于定位。
+if ! tar -czf "$STAGE/config.tar.gz" -C "$PROJECT_DIR" .env compose.yaml config/; then
+  rm -rf "$STAGE"
+  die "config 打包失败（.env/compose.yaml/config/ 缺失或不可读），备份中止，不产出备份文件"
+fi
 
-# 3. 完整性校验
+# 3. 完整性校验：db.dump 必须能被 pg_restore --list 读出，否则中止（Issue #13）
+# 旧写法把 pg_restore 结果接在 `&& rm verify-fail || true` 里，退出码被完全吞掉
+# （对垃圾文件 rc=1 也毫无反应），损坏的 db.dump 照样打包；verify-fail 标记文件
+# 从未被创建，属无操作。修复：校验非零即 die，不进入打包步骤。
 docker exec -i llmgw-db sh -c 'cat > /tmp/verify.dump' < "$STAGE/db.dump"
-docker exec llmgw-db pg_restore --list /tmp/verify.dump >/dev/null 2>&1 \
-  && rm -f "$STAGE/../verify-fail" || true
+if ! docker exec llmgw-db pg_restore --list /tmp/verify.dump >/dev/null; then
+  docker exec llmgw-db rm -f /tmp/verify.dump || true
+  rm -rf "$STAGE"
+  die "db.dump 完整性校验失败（pg_restore --list 非零），备份中止，不进入打包步骤"
+fi
 docker exec llmgw-db rm -f /tmp/verify.dump
 
 # 4. 打包 + 校验和

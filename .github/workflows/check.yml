@@ -50,6 +50,11 @@ jobs:
           set -e
           python3 tests/test-db-role-claims.py
 
+      - name: Backup gating regression (Issue #13)
+        run: |
+          set -e
+          python3 tests/test-backup-gating.py
+
       - name: Shell syntax check
         run: |
           set -e
