@@ -45,6 +45,11 @@ jobs:
       - name: Install yamllint
         run: pip install yamllint
 
+      - name: Update-check proxy regression (Issue #15)
+        run: |
+          set -e
+          python3 tests/test-update-check-proxy.py
+
       - name: Shell syntax check
         run: |
           set -e
