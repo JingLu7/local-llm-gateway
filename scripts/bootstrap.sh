@@ -43,18 +43,24 @@ compose config -q || die "compose config invalid"
 log "compose config OK"
 
 # 5. 启动（cloudflared 在 tunnel profile 中，不默认启动）
-compose up -d db litellm
+# llmgw-proxy 必须一并启动：健康判定探测它的 /healthz，且 make test 经代理 4002 验证
+compose up -d db litellm llmgw-proxy
 log "services starting; waiting for healthy..."
 
 # 6. 等待健康（最多 120s）
+# 判定条件 = 第 5 步启动的服务集合：db healthy、litellm 容器存活（首次启动跑 DB
+# migration 期间可能短暂 starting，不算失败）、proxy 容器 healthy 且 /healthz 200。
+# 历史教训（Issue #14）：启动集合不含 llmgw-proxy 却探测其 /healthz，全新部署
+# 必然空转 120s 后 exit 1——启动与判定必须一致。
 for i in $(seq 1 24); do
   sleep 5
   db_state=$(docker inspect -f '{{.State.Health.Status}}' llmgw-db 2>/dev/null || echo starting)
   ll_state=$(docker inspect -f '{{.State.Health.Status}}' llmgw-litellm 2>/dev/null || echo starting)
-  if [ "$db_state" = healthy ] && { [ "$ll_state" = healthy ] || [ "$ll_state" = starting ]; }; then
+  px_state=$(docker inspect -f '{{.State.Health.Status}}' llmgw-proxy 2>/dev/null || echo starting)
+  if [ "$db_state" = healthy ] && { [ "$ll_state" = healthy ] || [ "$ll_state" = starting ]; } && [ "$px_state" = healthy ]; then
     # litellm 首次启动要跑 DB migration；等 proxy healthy 且其 healthz 通过
     if curl -sf --max-time 5 "http://127.0.0.1:${PROXY_PORT:-4002}/healthz" >/dev/null 2>&1; then
-      log "gateway healthy: db=$db_state litellm=$ll_state proxy healthz OK"
+      log "gateway healthy: db=$db_state litellm=$ll_state proxy=$px_state healthz OK"
       log "bootstrap done. Next: make key-create / make test"
       exit 0
     fi

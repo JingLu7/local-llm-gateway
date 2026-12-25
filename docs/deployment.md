@@ -11,7 +11,7 @@
 
 ```bash
 cd /data/taoming/model/a-project/local-llm-gateway
-make bootstrap        # 生成密钥(幂等) → 校验 compose → 启动 db+litellm → 等待健康
+make bootstrap        # 生成密钥(幂等) → 校验 compose → 启动 db+litellm+llmgw-proxy → 等待健康
 make test             # 基础回归：鉴权拒绝/接受、模型列表、非流式
 make key-create       # 签发第一个虚拟 Key（交互式，仅终端显示一次）
 ```
