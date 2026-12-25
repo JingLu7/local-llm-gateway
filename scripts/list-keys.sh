@@ -4,7 +4,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 docker exec llmgw-db psql -U litellm_app -d litellm -P pager=off -c "
-SELECT left(token,10) AS token_prefix,
+SELECT left(token,16) AS token_prefix,
        COALESCE(key_alias,key_name,'-') AS alias,
        COALESCE(array_to_string(models,','),'*') AS models,
        COALESCE(rpm_limit::text,'-') AS rpm,
@@ -15,7 +15,7 @@ SELECT left(token,10) AS token_prefix,
 FROM \"LiteLLM_VerificationToken\"
 ORDER BY created_at DESC;" 2>/dev/null \
 || docker exec llmgw-db psql -U litellm_app -d litellm -P pager=off -c "
-SELECT left(token,10) AS token_prefix,
+SELECT left(token,16) AS token_prefix,
        COALESCE(key_alias,key_name,'-') AS alias,
        COALESCE(array_to_string(models,','),'*') AS models,
        COALESCE(rpm_limit::text,'-') AS rpm,

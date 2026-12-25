@@ -56,8 +56,13 @@ else
 fi
 
 # ---------- 别名唯一性预检（LiteLLM 要求别名全局唯一）----------
-existing=$(docker exec llmgw-db psql -U litellm_app -d litellm -tAc \
-  "SELECT key_alias FROM \"LiteLLM_VerificationToken\" WHERE key_alias='$NAME' LIMIT 1" 2>/dev/null || echo "")
+# 输入经 psql 变量绑定（-v tgt + :'tgt'）传入，不做字符串拼接（issue #12）：
+# 含引号/% 的名称只被当作普通值，不再破坏 SQL 语法或改变查询语义。
+existing=$(docker exec -i llmgw-db psql -U litellm_app -d litellm \
+  -v ON_ERROR_STOP=1 -v tgt="$NAME" -tA <<'SQL'
+SELECT key_alias FROM "LiteLLM_VerificationToken" WHERE key_alias = :'tgt' LIMIT 1;
+SQL
+) || die "别名预检查询失败（数据库不可用？）"
 if [ -n "$existing" ]; then
   die "别名 '$NAME' 已存在（LiteLLM 要求别名唯一）。请换一个名称，或先撤销/删除旧 key：make key-revoke KEY=$NAME"
 fi
