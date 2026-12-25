@@ -2,18 +2,21 @@
 # 文档: https://docs.litellm.ai/docs/proxy/configs
 #
 # 设计原则：
-# - 上游只接本机 Ollama（ollama/ 前缀 = Ollama 原生 API 透传，保留 Tool Calling / Thinking / 流式）
+# - 上游只接本机 Ollama（ollama_chat/ 前缀 = Ollama 原生 /api/chat 适配，保留 Tool Calling / Thinking / 流式；
+#   注意 ollama/ 前缀走 generate 路径，responses 桥接下会误调工具，勿改回）
 # - 不修改推理参数、不截断上下文、不改写 prompt
 # - 对外模型别名固定，避免公网侧感知内部模型命名
 # - 关闭不需要的 UI/文档暴露面（管理接口仅本地可达，由 bind 127.0.0.1 保证）
 
 model_list:
   # 主力模型：qwen4-35b-a3b（当前 GPU 常驻）
-  # 使用 ollama/ 前缀走 Ollama 原生 /api/chat，LiteLLM 做 OpenAI<->Ollama 协议适配，
-  # 相比 openai/ 前缀直打 /v1 能更好保留 tool_calls 与 think 语义。
+  # 使用 ollama_chat/ 前缀走 Ollama /api/chat 适配（LiteLLM main.py 中 ollama/=generate、
+  # ollama_chat/=chat 两条独立路径；实测 ollama/ 前缀在 responses 桥接下工具误调用，
+  # ollama_chat/ 工具按需调用准确，见 执行日志.md 2026-12-25 条目）。
+  # openai_chat/openai/ 前缀直打 /v1 为更旧方案，不采用。
   - model_name: qwen4            # 对外别名（客户端只用这个名字）
     litellm_params:
-      model: ollama/qwen4-35b-a3b
+      model: ollama_chat/qwen4-35b-a3b
       api_base: os.environ/OLLAMA_API_BASE
     model_info:
       base_modelid: qwen4-35b-a3b

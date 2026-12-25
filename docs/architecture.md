@@ -50,12 +50,14 @@ Ollama 监听 `0.0.0.0:11434`（现有配置），容器通过
 访问。**不需要修改 Ollama 任何配置，不影响 DSH 现有局域网直连链路**
 （DSH 走 `http://192.168.10.239:11434/v1`，与网关完全独立）。
 
-### 2. 模型协议：ollama/ 前缀（原生 API 适配）
-`model: ollama/qwen4-35b-a3b` 让 LiteLLM 走 Ollama 原生 `/api/chat`，
-相比 `openai/` 前缀打 `/v1/chat/completions`，对 tool_calls、think 语义、
-options 透传更完整。`drop_params` 不显式设置（用 LiteLLM 默认）：对按 User-Agent
-识别的 agentic CLI（Codex 等）自动丢弃上游不支持的参数（Issue #9 的兼容处理），
-普通 API 调用仍严格校验、不静默丢弃。
+### 2. 模型协议：ollama_chat/ 前缀（原生 API 适配）
+`model: ollama_chat/qwen4-35b-a3b` 让 LiteLLM 走 Ollama 原生 `/api/chat` 适配
+（LiteLLM 内部 `ollama/`=generate、`ollama_chat/`=chat 两条独立路径；实测
+`ollama/` 前缀在 /v1/responses 桥接下会强制误调工具，`ollama_chat/` 工具按需
+调用准确，2026-12-25 修复）。相比 `openai/` 前缀打 `/v1/chat/completions`，
+对 tool_calls、think 语义、options 透传更完整。`drop_params` 不显式设置
+（用 LiteLLM 默认）：对按 User-Agent 识别的 agentic CLI（Codex 等）自动丢弃
+上游不支持的参数（Issue #9 的兼容处理），普通 API 调用仍严格校验、不静默丢弃。
 
 ### 3. 网络暴露面最小化
 - LiteLLM 绑定 `127.0.0.1:4000`（LITELLM_BIND），公网不可直达。

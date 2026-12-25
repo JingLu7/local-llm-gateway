@@ -42,7 +42,7 @@ local-llm-gateway/
 
 | 项 | 值 | 理由 |
 |---|---|---|
-| model_name | `qwen4` | 对外稳定别名，指向 ollama/qwen4-35b-a3b |
+| model_name | `qwen4` | 对外稳定别名，指向 ollama_chat/qwen4-35b-a3b |
 | max_input_tokens | 480000 | < 524287 真悬崖，预留输出+模板开销 |
 | request_timeout / stream_timeout | 1800s | 长 prefill；注意这不能绕过 Cloudflare 524 |
 | num_retries | 0 | 禁止重复推理/重复工具调用 |

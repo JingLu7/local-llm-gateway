@@ -30,8 +30,11 @@ def check(name, cond, detail=""):
         fails.append(name)
 
 # 1. 非流式基础
+# reasoning effort=none 关闭思考：ollama_chat 路由下思考 token 会挤占
+# max_output_tokens，导致小 max_output_tokens 时 status=incomplete（回归点）。
 try:
-    st, r = post("/v1/responses", {"model": "qwen4", "input": "只回答：pong", "stream": False, "max_output_tokens": 32})
+    st, r = post("/v1/responses", {"model": "qwen4", "input": "只回答：pong", "stream": False,
+                                   "reasoning": {"effort": "none"}, "max_output_tokens": 32})
     txt = "".join(c.get("text") or "" for out in r.get("output", []) if out.get("type") == "message" for c in out.get("content", []))
     check("non-stream completed", st == 200 and r.get("status") == "completed", f"status={r.get('status')}")
     check("non-stream has id", bool(r.get("id")))
@@ -41,7 +44,8 @@ except Exception as e:
 # 2. 流式 SSE 事件序列
 try:
     req = urllib.request.Request(BASE + "/v1/responses",
-        data=json.dumps({"model": "qwen4", "input": "数到3", "stream": True, "max_output_tokens": 64}).encode(),
+        data=json.dumps({"model": "qwen4", "input": "数到3", "stream": True,
+                         "reasoning": {"effort": "none"}, "max_output_tokens": 64}).encode(),
         headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json", "Accept": "text/event-stream"})
     events, deltas = [], []
     with urllib.request.urlopen(req, timeout=150) as resp:
@@ -80,6 +84,58 @@ try:
         check("function_call fields", all(fc.get(k) for k in ("name", "call_id", "arguments", "id")))
 except Exception as e:
     check("function_call", False, str(e)[:120])
+
+# 4b. 带工具但指令禁止调用：不得产生 function_call（ollama_chat 路由修复的回归点：
+#     旧 ollama/ 前缀在 responses 桥接下会强制误调工具）。reasoning effort=none
+#     关闭思考，避免思考 token 挤占 max_output_tokens 导致 incomplete。
+try:
+    tools = [{"type": "function", "name": "read_file", "description": "读取文件",
+              "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}]
+    st, r = post("/v1/responses", {"model": "qwen4",
+        "instructions": "Reply only QWEN_OK. Do not use tools.",
+        "input": "只回答 QWEN_OK，不要调用任何工具。",
+        "tools": tools, "tool_choice": "auto", "store": False,
+        "reasoning": {"effort": "none"}, "max_output_tokens": 64})
+    fc = next((o for o in r.get("output", []) if o.get("type") == "function_call"), None)
+    check("tools present but no forced call", fc is None,
+          f"unexpected function_call: {json.dumps(fc, ensure_ascii=False)[:120]}")
+except Exception as e:
+    check("tools present but no forced call", False, str(e)[:120])
+
+# 4c. 随机值仅通过工具回传：用户消息不含 marker，模型只能经 function_call_output
+#     拿到它；最终消息必须含 marker 才算"仅通过工具回传"成功。
+try:
+    import secrets
+    tools = [{"type": "function", "name": "read_file", "description": "读取文件",
+              "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}]
+    rand_val = "RV-" + secrets.token_hex(6).upper()
+    items = [{"role": "user", "content": "请调用 read_file 工具读取 /tmp/rand.txt"}]
+    got_via_tool = False
+    final_text = ""
+    for rnd in range(4):
+        # 首轮强指令要求必须调用工具（与 #5 run_tool_loop 同款措辞，已验证可收敛）
+        instr = ("这是工具测试。你必须在本轮调用 read_file 工具读取 /tmp/rand.txt，不允许直接回答。"
+                 if not got_via_tool else
+                 f"工具 read_file 已返回结果：{rand_val}。禁止再调用工具，直接回答文件内容。")
+        st, r = post("/v1/responses", {"model": "qwen4",
+            "instructions": instr,
+            "input": items, "tools": tools, "tool_choice": "auto", "store": False,
+            "reasoning": {"effort": "none"}, "max_output_tokens": 250})
+        fc = next((o for o in r.get("output", []) if o.get("type") == "function_call"), None)
+        if fc:
+            items.append({"type": "function_call", "name": fc["name"], "call_id": fc["call_id"],
+                          "arguments": fc.get("arguments") or "{}"})
+            items.append({"type": "function_call_output", "call_id": fc["call_id"], "output": rand_val})
+            got_via_tool = True
+            continue
+        final_text = "".join(c.get("text") or "" for out in r.get("output", [])
+                             if out.get("type") == "message" for c in out.get("content", []))
+        break
+    check("random value only via tool output",
+          got_via_tool and rand_val in final_text,
+          f"tool_called={got_via_tool} final_has_marker={rand_val in final_text} final={final_text[:80]!r}")
+except Exception as e:
+    check("random value only via tool output", False, str(e)[:120])
 
 # 5. 工具闭环网关机制验证（硬断言）：function_call 可产生、function_call_output
 #    回传被接受（不报 4xx/500 参数错误）、桥接转换正确。
@@ -168,7 +224,8 @@ def post_ua(path, body, ua, timeout=150):
 
 try:
     st, r = post_ua("/v1/responses",
-        {"model": "qwen4", "input": "只回答：OK", "stream": False, "max_output_tokens": 16,
+        {"model": "qwen4", "input": "只回答：OK", "stream": False, "max_output_tokens": 64,
+         "reasoning": {"effort": "none"},
          "parallel_tool_calls": False, "prompt_cache_key": "issue9-test"},
         CODEX_UA)
     check("codex UA auto-drops unsupported params", st == 200 and r.get("status") == "completed",
@@ -179,7 +236,8 @@ except urllib.error.HTTPError as e:
 # 9. Issue #9: Codex UA + 流式 + 两个参数，确认 response.completed
 try:
     req = urllib.request.Request(BASE + "/v1/responses",
-        data=json.dumps({"model": "qwen4", "input": "说一个字", "stream": True, "max_output_tokens": 16,
+        data=json.dumps({"model": "qwen4", "input": "说一个字", "stream": True, "max_output_tokens": 64,
+                         "reasoning": {"effort": "none"},
                          "parallel_tool_calls": False, "prompt_cache_key": "issue9-stream"}).encode(),
         headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json",
                  "Accept": "text/event-stream", "User-Agent": CODEX_UA})

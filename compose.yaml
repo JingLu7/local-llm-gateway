@@ -57,6 +57,10 @@ services:
       # 让容器内 host.docker.internal 指向宿主机（Linux 默认没有该解析）
       - "host.docker.internal:host-gateway"
     environment:
+      # 强制使用镜像内置的本地 cost map，禁止启动时拉取远程
+      # model_prices JSON（internal 网络无外网，远程拉取 3 次超时拖慢启动约 1 分钟）。
+      # 代码依据：litellm/litellm_core_utils/get_model_cost_map.py:88
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set LITELLM_SALT_KEY in .env}
       DATABASE_URL: postgresql://litellm_app:${POSTGRES_APP_PASSWORD}@db:5432/litellm
@@ -71,7 +75,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      # 冷启动含 DB 迁移与 cost map 装载，放宽到 120s 避免健康守护在启动期误判重启
+      start_period: 120s
     logging: *default-logging
     networks:
       - internal
