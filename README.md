@@ -44,6 +44,11 @@ resp = client.chat.completions.create(
 ```toml
 model_provider = "remote-qwen"
 model = "qwen4"
+model_reasoning_effort = "none"   # 关闭思考：防思考 token 挤占输出配额（见 docs/codex-compat.md）
+
+[features]
+apps = false                       # 关闭桌面 app runtime（与网关无关的进程失败源）
+plugins = false
 
 [model_providers.remote-qwen]
 name = "Remote Qwen"
@@ -51,7 +56,12 @@ base_url = "https://<host>.<tailnet>.ts.net/v1"  # make configure-funnel 输出�
 env_key = "QWEN_API_KEY"
 wire_api = "responses"
 supports_websockets = false
+http_headers = { "User-Agent" = "codex_cli_rs/0.180.0" }  # 触发 LiteLLM 按 UA 自动 drop（Issue #9 兼容，必需）
 ```
+
+等价命令行（不改文件）：`codex -p qwen -c 'model_providers.remote-qwen.http_headers.User-Agent="codex_cli_rs/0.180.0"'`。
+Windows 只读沙箱加 `windows.sandbox = "unelevated"`。完整根因、对照实验与限制见
+[docs/codex-compat.md](docs/codex-compat.md)。
 
 本机访问可把 base_url 换成 `http://127.0.0.1:4002/v1`（经白名单代理；4000 是 LiteLLM
 容器内端口，宿主机不发布）。公网 base_url 用 `make configure-funnel` 实际输出的
@@ -102,8 +112,9 @@ Windows 桌面端未实测，本节仅覆盖 CLI。
 **验证范围（实测）**：codex-cli 0.125.0（Linux）经公网入口完成纯文本问答与读文件
 闭环（工具真实执行、结果回传），退出码 0；Issue #9 的 parallel_tool_calls/
 prompt_cache_key 兼容已修复（LiteLLM 按 Codex User-Agent 自动 drop 不支持参数，
-普通 API 调用参数保护不变）。用户侧 codex-cli 0.180.0-alpha.5.1（Windows）接口
-行为一致（同一 /v1/responses 端点），桌面端未实测。
+普通 API 调用参数保护不变）。codex-cli 0.180.0-alpha.5.1（Windows）已经公网端到端
+验收通过（纯文本与真实读文件均 exit 0），需按上文配置 `http_headers` UA 与
+`model_reasoning_effort="none"`；桌面 GUI 模式未实测。
 
 ## 文档
 
@@ -112,6 +123,7 @@ prompt_cache_key 兼容已修复（LiteLLM 按 Codex User-Agent 自动 drop 不�
 - [运维](docs/operations.md) — 日常命令、备份、升级
 - [安全](docs/security.md) — 密钥分层、暴露面控制
 - [故障排查](docs/troubleshooting.md) — 症状索引
+- [Codex 兼容记录](docs/codex-compat.md) — Issue #9/#7 后续：Windows 验收配置、根因与限制
 
 ## 约束（遵守）
 
