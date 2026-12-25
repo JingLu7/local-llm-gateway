@@ -9,7 +9,7 @@ test-long-context test-timeout key-create key-list key-revoke backup restore ver
         update-check update rollback uninstall preflight \
         voice-install voice-uninstall voice-status
 
-bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
+bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm+llmgw-proxy）
 	@$(S)/bootstrap.sh
 
 configure-tunnel: ## 配置 Cloudflare Named Tunnel（可替换方案，需域名）
