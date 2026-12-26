@@ -19,9 +19,10 @@ import sys
 
 try:
     import yaml
-except ImportError:  # CI 环境若无 pyyaml，跳过而非失败
-    print("SKIP: pyyaml not available")
-    sys.exit(0)
+except ImportError:  # 与 test-openai.py 同旨：缺依赖报错退出，不静默 SKIP 算通过
+    # run-all.sh 把退出码 2 判为 SKIP/ERROR 不计通过；CI 已显式 pip install pyyaml
+    print("ERROR: pyyaml not available（pip install pyyaml；不计为通过）")
+    sys.exit(2)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLE = os.path.join(ROOT, "config", "cloudflared.example.yaml")
@@ -74,6 +75,12 @@ def main():
           "architecture.md 数据流未声称 cloudflared → LiteLLM:4000")
     check("llmgw-proxy" in arch,
           "architecture.md 提及白名单代理 llmgw-proxy")
+
+    # 4. 暴露面一节不得声称 LiteLLM 进程级绑定回环（compose 未设绑定变量，
+    #    容器内实际监听 0.0.0.0:4000；公网不可达依赖无端口映射 + internal 网络）
+    fake_bind = re.search(r"LiteLLM[^\n]{0,20}?绑定[^\n]{0,10}?127\.0\.0\.1", arch)
+    check(fake_bind is None,
+          "architecture.md 未虚构 LiteLLM 绑定 127.0.0.1（实际 0.0.0.0:4000）")
 
     print(f"\ntunnel-config tests: fail={fail}")
     sys.exit(1 if fail else 0)

@@ -32,9 +32,12 @@ Cloudflare Edge（公网入口，仅推理路由）
 │  │ NUM_PARALLEL=1  │   (RTX 4090D 48GB, 512K ctx,           │
 │  └─────────────────┘    Q4 KV cache, KEEP_ALIVE=-1)         │
 │                                                            │
-│  外部访问路径：Cloudflare/Tailscale → cloudflared →         │
-│  llmgw-proxy:4002（白名单）→ LiteLLM:4000 → Ollama:11434   │
-│  （Tunnel 只指向 4002 白名单代理，不得直连 LiteLLM）        │
+│  外部访问路径（两条，互不依赖）：                            │
+│  ① Cloudflare → Named Tunnel → cloudflared 容器 →           │
+│     llmgw-proxy:4002（白名单）→ LiteLLM:4000 → Ollama:11434 │
+│  ② Tailscale Funnel → 宿主机 tailscaled 直接转发 127.0.0.1:4002│
+│     → llmgw-proxy（不经 cloudflared 容器）                   │
+│  （两条路径都只到 4002 白名单代理，不得直连 LiteLLM）        │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -67,7 +70,9 @@ Ollama 监听 `0.0.0.0:11434`（现有配置），容器通过
 上游不支持的参数（Issue #9 的兼容处理），普通 API 调用仍严格校验、不静默丢弃。
 
 ### 3. 网络暴露面最小化
-- LiteLLM 绑定 `127.0.0.1:4000`（LITELLM_BIND），公网不可直达。
+- LiteLLM 容器内监听 `0.0.0.0:4000`（compose.yaml 未设绑定变量，LiteLLM
+  默认绑定全部接口），但**无任何宿主机端口映射**且仅挂 internal 网络，
+  公网不可直达；「公网不可达」依赖的是这两层，**不是**进程级回环绑定。
 - PostgreSQL 无任何宿主机端口映射（避开已被占用的 5432）。
 - Ollama 11434 不经 Tunnel/映射暴露。
 - cloudflared（或 Tailscale Funnel）只指向 llmgw-proxy 白名单代理（:4002），
