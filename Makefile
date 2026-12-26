@@ -5,7 +5,7 @@ DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 S := $(DIR)scripts
 
 .PHONY: bootstrap configure-tunnel configure-funnel start stop restart status health logs diagnose test \
-test-long-context test-timeout key-create key-list key-revoke backup restore verify-backup \
+test-long-context test-timeout test-revoke-key key-create key-list key-revoke backup restore verify-backup \
         update-check update rollback uninstall preflight \
         voice-install voice-uninstall voice-status
 
@@ -52,6 +52,9 @@ test-long-context: ## 长上下文测试（高资源消耗，需授权）
 
 test-timeout: ## 公网入口超时/SSE 保活测试（需 TUNNEL_TEST_BASE，mock 不耗 GPU）
 	@$(DIR)tests/run-all.sh timeout
+
+test-revoke-key: ## key 撤销/创建安全回归（issue #12；临时库隔离，不碰生产数据）
+	@$(DIR)tests/test-revoke-key.sh
 
 key-create: ## 创建 API Key（交互式：make key-create；全可自定义，0=无限制）
 	@$(S)/create-key.sh

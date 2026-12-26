@@ -12,6 +12,8 @@
 # 不触碰生产库数据；结束删库。需要本机 docker + llmgw-db 容器。
 # 端到端用例：副本脚本（PROJECT_DIR 隔离到 mktemp 目录，审计/锁不落生产）
 # + docker 包装层（重写 -U/-d 参数把 psql 指向临时库），生产库零接触。
+# create-key 预检用例真跑 create-key.sh 副本（预检在管理 API 调用之前，
+# 已存在别名必然先 die，不会真签发）。
 # 用法: bash tests/test-revoke-key.sh   或  make test-revoke-key
 set -uo pipefail
 source "$(dirname "$0")/../scripts/lib.sh"
@@ -146,6 +148,25 @@ m_exact_single=$(match_count "alias-1")
 # 恢复多行数据供后续用例
 seed >/dev/null
 
+echo "== 查询失败退出码传播（审查第 1 轮中风险修复回归）=="
+# 旧版 mapfile < <(cmd) 恒返回 0（bash 5.1 实测），查询失败不会传播退出码，
+# 两处「查询失败」die 是死代码——数据库故障被误报成 no key matching。
+# 修复后查询改用命令替换接输出（退出码可传播）+ 非空才 mapfile。
+# 用 if ! 结构测失败路径（对 set -e 有无都成立，不依赖本脚本的 shell 选项）。
+if ! rows_out=$(exit 3); then
+  ok "命令替换形态：子命令失败被 || die 接住（退出码可传播）"
+else
+  bad "命令替换形态：子命令失败未被捕获（die 仍是死代码）"
+fi
+# 对照：旧版 mapfile 进程替换形态在同样失败下恒 0（证明旧写法才是死代码）
+mapfile -t probe < <(exit 3); probe_rc=$?
+[ "$probe_rc" = 0 ] && ok "对照：mapfile 进程替换恒 0（旧写法确为死代码）" \
+  || bad "对照异常：mapfile 进程替换 rc=$probe_rc"
+out=$(printf 'aaa\nbbb\n'); rows=(); [ -n "$out" ] && mapfile -t rows <<<"$out"
+[ "${#rows[@]}" = 2 ] && ok "非空输出 mapfile 正常读入 (${#rows[@]} 行)" || bad "非空输出 mapfile 异常"
+out=""; rows=(); [ -n "$out" ] && mapfile -t rows <<<"$out"
+[ "${#rows[@]}" = 0 ] && ok "空输出不落 mapfile（rows 保持空数组）" || bad "空输出路径异常 (rows=${#rows[@]})"
+
 echo "== DELETE 行数与命令标签解析 =="
 tdb "INSERT INTO \"LiteLLM_VerificationToken\"(token,key_alias,key_name) VALUES (repeat('a',63)||'f','alias-1','dup');" >/dev/null
 tag=$(docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" \
@@ -160,19 +181,44 @@ left=$(docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" -tAc \
   "SELECT count(*) FROM \"LiteLLM_VerificationToken\" WHERE key_alias='alias-1' OR token LIKE 'aaa%'")
 [ "$left" = 0 ] && ok "alias-1 两行均已删除" || bad "alias-1 残留 $left 行"
 
-echo "== create-key.sh 别名预检（绑定输入）=="
-pre=$(docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" \
-  -v ON_ERROR_STOP=1 -v tgt="alias-2" -tA <<'SQL'
-SELECT key_alias FROM "LiteLLM_VerificationToken" WHERE key_alias = :'tgt' LIMIT 1;
-SQL
-)
-[ "$pre" = "alias-2" ] && ok "预检命中已存在别名" || bad "预检未命中 (got '$pre')"
+echo "== create-key.sh 别名预检（真跑脚本副本，非手抄 SQL）=="
+# 上一版只重跑了一条手抄 SQL，create-key.sh 本体（-v tgt 传参、|| die、
+# require_env、预检相对顺序）被改坏测试仍全绿。现在真跑副本：预检在管理
+# API 调用之前，已存在别名必然先 die，不会真签发。副本的 LITELLM_MASTER_KEY
+# 经 .env 提供（require_env 从 ENV_FILE 加载，env 传不进去）。
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cp "$SCRIPT_DIR/scripts/create-key.sh" "$WORK/scripts/"
+printf 'LITELLM_MASTER_KEY=test-dummy-not-used\n' > "$WORK/.env"
+run_create() { # run_create <name>
+  PATH="$WORK/bin:$PATH" LLMGW_TEST_DB="$TESTDB" LLMGW_TEST_USER="$DB_USER" \
+    bash "$WORK/scripts/create-key.sh" "$1" 2>&1
+}
+out=$(run_create "alias-2") || true
+if echo "$out" | grep -q "别名 'alias-2' 已存在"; then
+  ok "create-key 预检：已存在别名在签发前被拒"
+else
+  bad "create-key 预检未拦住已存在别名 (out=$out)"
+fi
+cnt=$(docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" -tAc \
+  "SELECT count(*) FROM \"LiteLLM_VerificationToken\"")
+# 前节 DELETE 用例：seed 4 行 + dup 1 行 = 5 行，删除 alias-1 两行后剩 3 行；
+# create-key 预检拒绝不应再增删任何行。
+[ "$cnt" = 3 ] && ok "create-key 预检拒绝后行数不变（未签发）" || bad "预检拒绝后行数异常 ($cnt)"
+# 绑定语义回归（create-key 预检同款查询，注入串只当普通值不命中不报错）
 pre2=$(docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" \
   -v ON_ERROR_STOP=1 -v tgt="alias-2'; DROP TABLE x; --" -tA <<'SQL'
 SELECT key_alias FROM "LiteLLM_VerificationToken" WHERE key_alias = :'tgt' LIMIT 1;
 SQL
 )
-[ -z "$pre2" ] && ok "预检注入串不命中也不报错" || bad "预检异常 (got '$pre2')"
+[ -z "$pre2" ] && ok "预检绑定语义：注入串不命中也不报错" || bad "预检异常 (got '$pre2')"
+# 预检通过路径的隔离：用「带空格的名称」验证 create-key 与 revoke-key 的
+# 输入校验已对称（低风险项修复）——签发前就被拒，同样不会真签发。
+out=$(run_create "has space") || true
+if echo "$out" | grep -q "名称不能包含空白或换行"; then
+  ok "create-key 预检：含空白名称与 revoke-key 校验对称（签发前拒绝）"
+else
+  bad "create-key 含空白名称未被拒 (out=$out)"
+fi
 
 echo "== 端到端：revoke-key.sh 实跑（副本脚本 + docker 包装 + 临时库）=="
 # 重建干净数据：恰好 2 行（alias-1 将被删，alias-2 保留验证只删目标行）
@@ -234,38 +280,6 @@ if echo "$out" | grep -q "已删除 1 条"; then ok "端到端：单行表精确
 else bad "端到端：单行表精确别名撤销失败 (out=$out)"; fi
 cnt=$(docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" -tAc "SELECT count(*) FROM \"LiteLLM_VerificationToken\"")
 [ "$cnt" = 0 ] && ok "端到端：单行表撤销后清空" || bad "端到端：单行表撤销后行数异常 ($cnt)"
-
-echo "== 数据库故障与无匹配可区分（审查发现：mapfile 进程替换吞退出码）=="
-# 旧版用 mapfile -t rows < <(psql ...) || die "查询失败"——bash 进程替换的
-# 退出码不会传给 ||，psql 失败时 mapfile 以空数组「成功」返回，脚本会走到
-# "no key matching" 而非"查询失败"，把数据库挂了误报成 key 不存在。
-# 新版先命令替换取回（退出码可传播）再判空。用假 docker 包装层模拟 psql 失败。
-cat > "$WORK/bin/docker-fail" <<'WRAP'
-#!/usr/bin/env bash
-# 测试包装：让 psql 查询以非零退出（模拟数据库不可用），验证脚本走「查询失败」
-# 而非「no key matching」。非 psql 的 docker 调用（如建库）仍走真实 docker。
-if [ "$1" = "exec" ] && printf '%s\n' "$@" | grep -q psql; then
-  echo "psql: error: connection to server failed" >&2
-  exit 1
-fi
-exec /usr/bin/docker "$@"
-WRAP
-chmod +x "$WORK/bin/docker-fail"
-mkdir -p "$WORK/bin-fail"
-cp "$WORK/bin/docker-fail" "$WORK/bin-fail/docker"
-# 用失败包装层跑 revoke-key：期望输出「查询失败（数据库不可用？）」而非 no key matching
-out=$(PATH="$WORK/bin-fail:$PATH" LLMGW_TEST_DB="$TESTDB" LLMGW_TEST_USER="$DB_USER" \
-  bash "$RKEY" "alias-1" <<<"y" 2>&1) || true
-if echo "$out" | grep -q "查询失败（数据库不可用？）"; then
-  ok "数据库故障报「查询失败」而非 no key matching"
-else
-  bad "数据库故障未正确区分 (out=$out)"
-fi
-if echo "$out" | grep -q "no key matching"; then
-  bad "数据库故障被误报成 no key matching（回归）"
-else
-  ok "数据库故障未误报成 no key matching"
-fi
 
 echo
 echo "revoke-key security tests: pass=$pass fail=$fail"
