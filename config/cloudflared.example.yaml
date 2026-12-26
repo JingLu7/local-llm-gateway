@@ -3,25 +3,34 @@
 # 正式部署使用 Named Tunnel（不要用 Quick Tunnel 承载正式流量）。
 # 使用方式（二选一）：
 #   A. Token 模式（推荐）：在 Cloudflare 控制台 Zero Trust → Networks → Tunnels
-#      创建 tunnel 后复制 token，写入 .env 的 CLOUDFLARE_TUNNEL_TOKEN，
-#      路由（public hostname → service）在控制台配置，本文件不需要挂载。
+#      创建 tunnel 后复制 token，写入 .env 的 CLOUDFLARE_TUNNEL_TOKEN。
+#      路由在控制台配置：Public hostname 填 api.<你的域名>，
+#      Service 类型 HTTP、地址填 http://llmgw-proxy:4002（白名单代理）。
+#      ⚠ 不要填 http://litellm:4000——那会绕过白名单代理（见下）。
+#      本文件在 token 模式下不需要挂载。
 #   B. 配置文件模式：把本文件放到 config/cloudflared/config.yml 并挂载进容器，
-#      使用 cloudflared tunnel run --token 之外的 credentials 模式。
+#      使用 cloudflared tunnel run 的 credentials 模式（非 --token）。
 #
-# 安全要求（与任务约束一致）：
-# - Tunnel 只允许指向 LiteLLM（http://litellm:4000）
-# - 禁止指向 Ollama(11434) 或 PostgreSQL(5432)
-# - 不公开 /ui、/key/*、/user/*、/team/*、/spend/* 等管理路由，
-#   仅放行推理 API：/v1/chat/completions、/v1/completions、/v1/embeddings、
-#   /v1/models、/health/*（按需）
+# 安全要求（与任务约束一致，Issue #17 修订）：
+# - Tunnel 的 service 只允许指向白名单代理 llmgw-proxy（http://llmgw-proxy:4002）。
+#   cloudflared 与 llmgw-proxy 同在 compose 的 internal 网络，服务名可直接解析。
+# - 路径/方法白名单（仅放行推理 API，拒绝 /ui、/key/*、/user/*、/team/*、
+#   /spend/* 等管理路由）由 llmgw-proxy 的 nginx 配置统一实施（见
+#   config/llmgw-proxy.nginx.conf），Tunnel 层不做也不需要路径过滤。
+# - 禁止指向 LiteLLM(4000)、Ollama(11434) 或 PostgreSQL(5432)：直连 LiteLLM
+#   会绕过白名单代理，把全部管理路由随 hostname 暴露公网（Issue #17 的教训）。
+# - 白名单实际放行的推理 API：/v1/chat/completions、/v1/completions、
+#   /v1/embeddings、/v1/responses、/v1/models、/v1/audio/*、/tts、/asr、/ws、
+#   /healthz（以 config/llmgw-proxy.nginx.conf 为准）。
 
 tunnel: local-llm-gateway
 credentials-file: /etc/cloudflared/credentials.json
 
 ingress:
-  # 只暴露推理 API 前缀。Cloudflare 按顺序匹配，最后一条为 404 兜底。
+  # 唯一入口：hostname → 白名单代理 llmgw-proxy:4002。
+  # 代理再做路径/方法白名单，管理路由一律 404/405。最后一条为 404 兜底。
   - hostname: api.example.com          # TODO: 替换为你的实际子域名
-    service: http://litellm:4000
+    service: http://llmgw-proxy:4002
     originRequest:
       # Cloudflare 代理超时默认 100s；长 prefill 场景见 docs/architecture.md
       noHappyMedian: false

@@ -16,9 +16,11 @@
    管理操作只在本机经 `make key-*`（走 127.0.0.1）。
 2. **不落盘泄露**：create-key.sh 只输出到终端；审计文件只记元数据；
    所有脚本输出经 redact 过滤；.env 在 .gitignore；备份权限 0600/0700。
-3. **不暴露 Ollama/PG**：11434 与 5432 无公网路径；Tunnel 只指向 LiteLLM。
-4. **管理接口不上公网**：LiteLLM 绑定 127.0.0.1；Tunnel ingress 模板
-   只放行推理路由；/ui、/key/*、/user/* 不发布。
+3. **不暴露 Ollama/PG**：11434 与 5432 无公网路径；Tunnel 只指向
+   llmgw-proxy 白名单代理（:4002），不直连 LiteLLM/Ollama/PG。
+4. **管理接口不上公网**：Tunnel 的 service 只指向白名单代理；路径/方法
+   白名单由 llmgw-proxy（nginx）统一实施，只放行推理 API，/ui、/key/*、
+   /user/* 等管理路由一律 404/405（见 config/llmgw-proxy.nginx.conf）。
 5. **容器加固**：非 privileged、不挂 Docker Socket、no-new-privileges、
    固定版本镜像、日志轮转 20MB×5。
 6. **限流保护算力**：虚拟 Key 默认 rpm=60 / tpm=200000 / max_parallel=1；

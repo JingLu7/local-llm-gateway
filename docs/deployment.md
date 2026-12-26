@@ -90,7 +90,10 @@ make voice-uninstall   # 卸载
 见 `scripts/configure-tunnel.sh` 输出的引导清单。核心：
 1. Cloudflare 控制台创建 Named Tunnel，token 写入 `.env`
 2. `make configure-tunnel` 启动 cloudflared
-3. 路由只指向 LiteLLM，子域名如 `api.example.com`
+3. 路由（Public hostname → Service）只指向白名单代理
+   `http://llmgw-proxy:4002`，子域名如 `api.example.com`。
+   **不要**指向 LiteLLM:4000——那会绕过白名单代理，把 /ui、/key/* 等
+   管理路由暴露公网（Issue #17）。路径/方法白名单由 llmgw-proxy 统一实施。
 
 ## 版本锁定
 

@@ -15,12 +15,13 @@ CLOUDFLARE_TUNNEL_TOKEN 尚未配置。请完成以下步骤：
 3. 复制 Token，写入本项目 .env：
      CLOUDFLARE_TUNNEL_TOKEN=<粘贴 token>
 4. 在 Tunnel 的 Public_hostname 标签页添加路由：
-     子域名: api.<你的域名>   （仅推理入口）
-     Service: HTTP → 手动填写时指向网关容器不可行（token 模式由
-     cloudflared 内部路由），推荐在容器内用配置文件模式，或
-     service 填 http://localhost:4000 并在 .env 说明。
-   ※ token 模式下 ingress 在控制台配置；若需路由级白名单
-     （只暴露 /v1/*），改用配置文件模式，参考 config/cloudflared.example.yaml
+     子域名: api.<你的域名>        （仅推理入口）
+     Service: HTTP → http://llmgw-proxy:4002
+     ※ 必须指向白名单代理 llmgw-proxy（4002），不要填 http://litellm:4000
+       或 http://localhost:4000——那会绕过白名单代理，把 /ui、/key/* 等
+       管理路由暴露公网（Issue #17）。路径/方法白名单由 llmgw-proxy 统一实施。
+     ※ token 模式下 ingress 在控制台配置；若偏好配置文件模式，参考
+       config/cloudflared.example.yaml（其 service 同样指向 llmgw-proxy:4002）。
 5. 重新运行: make configure-tunnel
 
 注意：不要将 token 粘贴到聊天/工单/Git。
