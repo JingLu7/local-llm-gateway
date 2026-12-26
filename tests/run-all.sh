@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-all.sh — 测试入口
-# 用法: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|recovery|all}
+# 用法: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|backup|recovery|bootstrap|updatecheck|tunnel|dbrole|all}
 #
 # 审核意见 P1-3 整改：
 # - .py 用 python3、.sh 用 bash 执行（原来统一 bash 会误执行 python）
@@ -53,9 +53,13 @@ case "$mode" in
   vision) run test-vision.py ;;
   voice)  run test-voice.sh ;;
   responses) run test-responses.py ;;
+  backup) run test-backup-gating.py ;;
   recovery) run test-recovery.sh ;;
+  bootstrap) run test-bootstrap-proxy.py ;;
+  updatecheck) run test-update-check-proxy.py ;;
   tunnel) run test-tunnel-config.py ;;
-  all) for m in test-tunnel-config.py test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-voice.sh test-responses.py test-recovery.sh; do run "$m"; done ;;
-  *) echo "usage: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|vision|voice|responses|recovery|tunnel|all}"; exit 2 ;;
+  dbrole)   run test-db-role-claims.py ;;
+  all) for m in test-db-role-claims.py test-tunnel-config.py test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-voice.sh test-responses.py test-recovery.sh; do run "$m"; done ;;
+  *) echo "usage: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|vision|voice|responses|backup|recovery|bootstrap|updatecheck|tunnel|dbrole|all}"; exit 2 ;;
 esac
 exit $rc

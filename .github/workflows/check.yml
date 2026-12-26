@@ -45,6 +45,26 @@ jobs:
       - name: Install yamllint
         run: pip install yamllint pyyaml
 
+      - name: DB role claims regression (Issue #16)
+        run: |
+          set -e
+          python3 tests/test-db-role-claims.py
+
+      - name: Backup gating regression (Issue #13)
+        run: |
+          set -e
+          python3 tests/test-backup-gating.py
+
+      - name: Bootstrap proxy regression (Issue #14)
+        run: |
+          set -e
+          python3 tests/test-bootstrap-proxy.py
+
+      - name: Update-check proxy regression (Issue #15)
+        run: |
+          set -e
+          python3 tests/test-update-check-proxy.py
+
       - name: Tunnel config regression (Issue #17)
         run: |
           set -e

@@ -9,7 +9,7 @@ test-long-context test-timeout key-create key-list key-revoke backup restore ver
         update-check update rollback uninstall preflight \
         voice-install voice-uninstall voice-status
 
-bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm）
+bootstrap: ## 一键初始化及部署（生成密钥、启动 db+litellm+llmgw-proxy）
 	@$(S)/bootstrap.sh
 
 configure-tunnel: ## 配置 Cloudflare Named Tunnel（可替换方案，需域名）
@@ -59,9 +59,9 @@ key-create: ## 创建 API Key（交互式：make key-create；全可自定义，
 key-list: ## 查看密钥元数据
 	@$(S)/list-keys.sh
 
-key-revoke: ## 撤销并删除 API Key（释放别名；make key-revoke KEY=<别名>）
+key-revoke: ## 撤销并删除 API Key（按别名或 token hash 前缀；make key-revoke KEY=<别名>）
 	@if [ -z "$(KEY)" ]; then \
-		read -r -p "要撤销的 Key 别名或 token 前缀: " k; \
+		read -r -p "要撤销的 Key 别名或 token hash 前缀（>=16 位 hex）: " k; \
 	else \
 		k="$(KEY)"; \
 	fi; \
