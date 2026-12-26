@@ -53,9 +53,14 @@ case "$mode" in
   vision) run test-vision.py ;;
   voice)  run test-voice.sh ;;
   responses) run test-responses.py ;;
+  backup) run test-backup-gating.py ;;
   recovery) run test-recovery.sh ;;
+  bootstrap) run test-bootstrap-proxy.py ;;
+  updatecheck) run test-update-check-proxy.py ;;
+  tunnel) run test-tunnel-config.py ;;
+  dbrole)   run test-db-role-claims.py ;;
   revoke-key) run test-revoke-key.sh ;;
-  all) for m in test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-voice.sh test-responses.py test-recovery.sh test-revoke-key.sh; do run "$m"; done ;;
-  *) echo "usage: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|vision|voice|responses|recovery|revoke-key|all}"; exit 2 ;;
+  all) for m in test-db-role-claims.py test-tunnel-config.py test-auth.sh test-openai.py test-streaming.py test-tools.py test-vision.py test-voice.sh test-responses.py test-recovery.sh test-revoke-key.sh; do run "$m"; done ;;
+  *) echo "usage: run-all.sh {basic|auth|openai|stream|tools|longcontext|timeout|vision|voice|responses|backup|recovery|bootstrap|updatecheck|tunnel|dbrole|revoke-key|all}"; exit 2 ;;
 esac
 exit $rc

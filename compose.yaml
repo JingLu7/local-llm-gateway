@@ -2,7 +2,8 @@
 # 服务：LiteLLM（API 网关）+ PostgreSQL（密钥/用量持久化）+ Cloudflared（公网隧道，P3 启用）
 #
 # 安全约束：
-# - LiteLLM 只绑定 127.0.0.1（LITELLM_BIND），不对公网开放
+# - LiteLLM 容器内监听 0.0.0.0:4000（未设绑定变量），但无宿主机端口映射、
+#   仅 internal 网络，公网不可直达（公网入口是 llmgw-proxy:4002 白名单）
 # - PostgreSQL 不发布任何宿主机端口，仅 Docker 内部网络可达
 # - 11434（Ollama）与 5432 永不通过 Tunnel/端口映射暴露
 # - 固定版本镜像，禁用 latest
@@ -92,7 +93,8 @@ services:
       litellm:
         condition: service_healthy
     ports:
-      # 仅绑回环；公网经 cloudflared/tailscale funnel 转发到本端口
+      # 仅绑回环；Cloudflare 经 cloudflared 容器转发到本端口，
+      # Tailscale Funnel 由宿主机 tailscaled 直接转发本端口（不经 cloudflared）
       - "${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-4002}:4002"
     extra_hosts:
       # ASR/TTS 是宿主机进程（非容器），经 host-gateway 访问。
