@@ -56,8 +56,10 @@ litellm liveness / cloudflared（启用时）/ 磁盘水位告警。
 1. `make update-check` 看新版本
 2. 阅读上游 release notes，确认 DB 迁移与 API 兼容性
 3. `make update img=... tag=...`：自动先备份 → 记录当前镜像 → 改 tag →
-   拉取重启 → liveness 冒烟测试
-4. 冒烟失败 → `make rollback`
+   拉取重启 → 冒烟测试（llmgw-litellm 容器健康 + 白名单代理 /healthz 双检；
+   litellm 容器不发布宿主机端口，不能直连 4000 探测，见 Issue #11）
+4. 冒烟失败 → `make rollback`（注意：rollback.sh 当前有缺陷，见 Issue #10；
+   冒烟失败时先 `make diagnose` 看 litellm 日志确认是否真坏，再决定回滚）
 5. **数据库迁移不可逆时，回滚旧镜像可能无法工作**——升级前确认迁移方向
 6. 禁止自动升级 Ollama / CUDA / 驱动 / 模型
 
