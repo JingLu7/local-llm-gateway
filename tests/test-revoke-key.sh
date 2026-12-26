@@ -235,6 +235,38 @@ else bad "端到端：单行表精确别名撤销失败 (out=$out)"; fi
 cnt=$(docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$TESTDB" -tAc "SELECT count(*) FROM \"LiteLLM_VerificationToken\"")
 [ "$cnt" = 0 ] && ok "端到端：单行表撤销后清空" || bad "端到端：单行表撤销后行数异常 ($cnt)"
 
+echo "== 数据库故障与无匹配可区分（审查发现：mapfile 进程替换吞退出码）=="
+# 旧版用 mapfile -t rows < <(psql ...) || die "查询失败"——bash 进程替换的
+# 退出码不会传给 ||，psql 失败时 mapfile 以空数组「成功」返回，脚本会走到
+# "no key matching" 而非"查询失败"，把数据库挂了误报成 key 不存在。
+# 新版先命令替换取回（退出码可传播）再判空。用假 docker 包装层模拟 psql 失败。
+cat > "$WORK/bin/docker-fail" <<'WRAP'
+#!/usr/bin/env bash
+# 测试包装：让 psql 查询以非零退出（模拟数据库不可用），验证脚本走「查询失败」
+# 而非「no key matching」。非 psql 的 docker 调用（如建库）仍走真实 docker。
+if [ "$1" = "exec" ] && printf '%s\n' "$@" | grep -q psql; then
+  echo "psql: error: connection to server failed" >&2
+  exit 1
+fi
+exec /usr/bin/docker "$@"
+WRAP
+chmod +x "$WORK/bin/docker-fail"
+mkdir -p "$WORK/bin-fail"
+cp "$WORK/bin/docker-fail" "$WORK/bin-fail/docker"
+# 用失败包装层跑 revoke-key：期望输出「查询失败（数据库不可用？）」而非 no key matching
+out=$(PATH="$WORK/bin-fail:$PATH" LLMGW_TEST_DB="$TESTDB" LLMGW_TEST_USER="$DB_USER" \
+  bash "$RKEY" "alias-1" <<<"y" 2>&1) || true
+if echo "$out" | grep -q "查询失败（数据库不可用？）"; then
+  ok "数据库故障报「查询失败」而非 no key matching"
+else
+  bad "数据库故障未正确区分 (out=$out)"
+fi
+if echo "$out" | grep -q "no key matching"; then
+  bad "数据库故障被误报成 no key matching（回归）"
+else
+  ok "数据库故障未误报成 no key matching"
+fi
+
 echo
 echo "revoke-key security tests: pass=$pass fail=$fail"
 [ "$fail" -eq 0 ] || exit 1

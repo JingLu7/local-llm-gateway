@@ -46,8 +46,7 @@ litellm liveness / cloudflared（启用时）/ 磁盘水位告警。
 
 - `make backup`：pg_dump（custom 格式，容器内官方工具）+ .env/compose/config 打包，
   sha256 校验和，权限 0600/0700，磁盘 <2GB 拒绝执行。
-  配置打包失败或 db.dump 完整性校验（pg_restore --list）失败时**立即中止且不产出备份**
-  （Issue #13 修复：旧版 `|| true` 把失败吞成"成功"，会产出缺 .env 或 dump 损坏的"备份"）。
+  配置打包失败或 db.dump 完整性校验（pg_restore --list）失败时**立即中止且不产出备份**。
 - `make verify-backup`：恢复到**临时数据库**验证可读，不动生产。
 - `make restore FILE=...`：先 verify-only，确认后 `--force` 覆盖生产（二次确认）。
 - 密钥文件（.env）包含在备份 tar 内且权限收紧；如需异地备份，

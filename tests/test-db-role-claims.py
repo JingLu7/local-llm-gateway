@@ -34,7 +34,9 @@ for base in ("scripts", "scripts/db-init", "docs"):
         for name in sorted(os.listdir(d)):
             if name.endswith((".sh", ".md", ".yaml", ".yml")):
                 SCAN_FILES.append(os.path.join(base, name))
-SCAN_FILES += ["compose.yaml", "README.md"]
+# 根目录的显式文件也纳入：.env.example 等模板/点文件不在上面三个目录里，
+# 但同样承载角色权限声明（issue #16 审查发现 .env.example 曾漏网）。
+SCAN_FILES += ["compose.yaml", "README.md", ".env.example", "Makefile"]
 
 fail = 0
 

@@ -35,13 +35,18 @@ esac
 # 查匹配项（精确 alias/key_name 或 token hash 前缀），列出全部候选供确认。
 # 输入经 psql 变量绑定（-v tgt + :'tgt'）传入：含引号/% 的输入只当普通值，
 # 不会改变 SQL 结构（issue #12 修复点）。
-mapfile -t rows < <(docker exec -i llmgw-db psql -U litellm_app -d litellm \
+# 查询失败检测：命令替换 $(...) 能传播 psql 退出码（mapfile 的进程替换
+# <(...) 不能，会把数据库故障误报成 no key matching），故先取回再判空数组。
+rows_out=$(docker exec -i llmgw-db psql -U litellm_app -d litellm \
   -v ON_ERROR_STOP=1 -v tgt="$TARGET" -tA <<'SQL'
 SELECT token FROM "LiteLLM_VerificationToken"
 WHERE key_alias = :'tgt' OR key_name = :'tgt' OR token LIKE :'tgt' || '%'
 ORDER BY created_at;
 SQL
 ) || die "查询失败（数据库不可用？）"
+mapfile -t rows <<<"$rows_out"
+# psql -tA 无匹配时输出空串；mapfile 对空输入会得到一个空元素，需滤掉。
+[ -z "$rows_out" ] && rows=()
 
 n_matched="${#rows[@]}"
 if [ "$n_matched" -eq 0 ]; then
@@ -66,13 +71,15 @@ esac
 
 # 展示将删除的记录（一次查询取回 token hash 与别名；token 为 sha256 hash，
 # 非明文，可安全展示；别名可能为 NULL）
-mapfile -t show < <(docker exec -i llmgw-db psql -U litellm_app -d litellm \
+show_out=$(docker exec -i llmgw-db psql -U litellm_app -d litellm \
   -v ON_ERROR_STOP=1 -v tgt="$TARGET" -tA <<'SQL'
 SELECT left(token,12) || '|' || COALESCE(key_alias,key_name,'-') FROM "LiteLLM_VerificationToken"
 WHERE key_alias = :'tgt' OR key_name = :'tgt' OR token LIKE :'tgt' || '%'
 ORDER BY created_at;
 SQL
 ) || die "查询失败（数据库不可用？）"
+mapfile -t show <<<"$show_out"
+[ -z "$show_out" ] && show=()
 log "将删除以下 $n_matched 条记录（token hash 前 12 位 | 别名）："
 printf '  - %s\n' "${show[@]}"
 
